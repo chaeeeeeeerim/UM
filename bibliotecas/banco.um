@@ -5,7 +5,7 @@
 -- com preservação dos dados após o encerramento do programa.
 --
 -- Utilização:
---   usar "banco"
+--   importar "banco"
 --   banco_guardar("meu-banco.json", "pontos", 1000)
 --   o resultado de banco_pegar("meu-banco.json", "pontos") é 1000
 --

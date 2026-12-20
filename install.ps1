@@ -10,6 +10,7 @@ Set-Location $PSScriptRoot
 $PastaUm = Join-Path $HOME ".um"
 $PastaBin = Join-Path $PastaUm "bin"
 $PastaLibs = Join-Path $PastaBin "bibliotecas"
+$PastaExts = Join-Path $PastaBin "extensoes"
 
 if ($Desinstalar) {
     if (Test-Path $PastaUm) { Remove-Item -Recurse -Force $PastaUm }
@@ -37,8 +38,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 New-Item -ItemType Directory -Force -Path $PastaBin | Out-Null
 New-Item -ItemType Directory -Force -Path $PastaLibs | Out-Null
+New-Item -ItemType Directory -Force -Path $PastaExts | Out-Null
 Copy-Item "target\release\um.exe" (Join-Path $PastaBin "um.exe") -Force
 Copy-Item "bibliotecas\*.um" $PastaLibs -Force
+if (Test-Path "extensoes") { Copy-Item "extensoes\*.um" $PastaExts -Force -ErrorAction SilentlyContinue }
 
 # Adiciona o diretório ao PATH do usuário, se ainda não constar.
 $PathUsuario = [Environment]::GetEnvironmentVariable("Path", "User")

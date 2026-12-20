@@ -1,7 +1,7 @@
 -- Banco de dados em arquivo JSON, com a biblioteca banco.
 -- Execute o programa duas vezes consecutivas e observe o incremento da contagem.
 
-usar "banco"
+importar "banco"
 
 a "arquivo" eh igual a ("exemplo-banco.json")
 a "visitas" eh igual a (banco_pegar(arquivo, "visitas"))

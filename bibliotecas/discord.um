@@ -1,7 +1,7 @@
 -- Biblioteca Discord da University M+ (UM) (UM)
 --
 -- Utilização:
---   usar "discord"
+--   importar "discord"
 --   discord_enviar("123456789", "Oi, mundo!")
 --   a "mensagens" eh igual a (discord_ler("123456789", 5))
 --

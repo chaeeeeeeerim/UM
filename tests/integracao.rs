@@ -121,3 +121,299 @@ fn exemplo_multilingue_da_1000_nas_tres_linguas() {
         ]
     );
 }
+
+// ---- importadores, extensao estilo e extensao servidor (v0.4.0) ----
+
+use std::io::{BufRead, BufReader, Read};
+use std::net::TcpStream;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+fn pasta_temporaria(nome: &str) -> PathBuf {
+    let pasta = std::env::temp_dir().join(format!("um-integracao-{}-{}", nome, std::process::id()));
+    let _ = std::fs::remove_dir_all(&pasta);
+    std::fs::create_dir_all(&pasta).unwrap();
+    pasta
+}
+
+/// Sobe um programa servidor, le a URL anunciada e devolve (filho, porta).
+fn subir_servidor(pasta: &PathBuf, programa: &str) -> (std::process::Child, u16) {
+    let arquivo = pasta.join("servidor.um");
+    std::fs::write(&arquivo, programa).unwrap();
+    let mut filho = um()
+        .args(["rodar", arquivo.to_str().unwrap()])
+        .current_dir(pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("não foi possível executar o um");
+    let stdout = filho.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut leitor = BufReader::new(stdout);
+        let mut linha = String::new();
+        let _ = leitor.read_line(&mut linha);
+        let _ = tx.send(linha);
+        // Drena o restante para o processo nao bloquear na escrita.
+        let mut resto = String::new();
+        let _ = leitor.read_to_string(&mut resto);
+    });
+    let anuncio = rx
+        .recv_timeout(Duration::from_secs(15))
+        .expect("o servidor não anunciou a URL");
+    let porta: u16 = anuncio
+        .split("http://localhost:")
+        .nth(1)
+        .and_then(|resto| resto.split('/').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("URL não reconhecida no anúncio: {}", anuncio));
+    (filho, porta)
+}
+
+fn requisitar(porta: u16, caminho: &str) -> (u32, String) {
+    let mut fluxo = TcpStream::connect(("127.0.0.1", porta)).expect("ligar no servidor local");
+    fluxo
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        fluxo,
+        "GET {} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        caminho
+    )
+    .unwrap();
+    let mut resposta = String::new();
+    fluxo.read_to_string(&mut resposta).unwrap();
+    let status: u32 = resposta
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    let corpo = resposta
+        .split_once("\r\n\r\n")
+        .map(|(_, c)| c.to_string())
+        .unwrap_or_default();
+    (status, corpo)
+}
+
+#[test]
+fn importar_discord_com_binario_solto_sem_pasta_bibliotecas() {
+    // Pasta vazia, sem bibliotecas/: a oficial embutida instala e reconhece.
+    let pasta = pasta_temporaria("solto");
+    let programa = pasta.join("prog.um");
+    std::fs::write(
+        &programa,
+        "importar \"discord\"\nimportar \"discord\"\nmostrar (\"discord reconhecido\")\n",
+    )
+    .unwrap();
+    let saida = um()
+        .args(["rodar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(
+        saida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&saida.stdout).trim(),
+        "discord reconhecido"
+    );
+    let instalada = pasta.join("home/bibliotecas/discord.um");
+    assert!(instalada.is_file(), "a biblioteca oficial deveria ter sido instalada");
+    assert!(std::fs::read_to_string(&instalada)
+        .unwrap()
+        .contains("magia discord_enviar"));
+}
+
+#[test]
+fn cli_importar_e_bibliotecas() {
+    let pasta = pasta_temporaria("cli-importar");
+    for (args, esperado) in [
+        (vec!["importar", "discord"], "instalada e reconhecida"),
+        (vec!["importar", "+", "estilo"], "importar + \"estilo\""),
+        (vec!["import", "+", "style"], "estilo"),
+        (vec!["bibliotecas"], "servidor"),
+        (vec!["libraries"], "discord"),
+    ] {
+        let saida = um()
+            .args(&args)
+            .current_dir(&pasta)
+            .env("UM_HOME", pasta.join("home"))
+            .output()
+            .unwrap();
+        assert!(
+            saida.status.success(),
+            "{:?}: {}",
+            args,
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&saida.stdout).contains(esperado),
+            "{:?}",
+            args
+        );
+    }
+}
+
+#[test]
+fn exemplo_pagina_estilo_gera_um_unico_html() {
+    let pasta = pasta_temporaria("pagina-estilo");
+    let fonte = std::fs::read_to_string("exemplos/pagina-estilo.um").unwrap();
+    let programa = pasta.join("pagina-estilo.um");
+    std::fs::write(&programa, fonte).unwrap();
+    let saida = um()
+        .args(["rodar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(
+        saida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    assert!(String::from_utf8_lossy(&saida.stdout).contains("minha-pagina.html"));
+    let html = std::fs::read_to_string(pasta.join("minha-pagina.html")).unwrap();
+    assert!(html.contains("<title>Minha página</title>"), "{}", html);
+    assert!(html.contains("<style>"), "{}", html);
+    assert!(html.contains("background-color: #ffd6e0"), "{}", html);
+    assert!(html.contains("src=\"foto.png\""), "{}", html);
+    assert!(html.contains("Dentro da caixa"), "{}", html);
+}
+
+#[test]
+fn verificar_exemplos_novos_sem_token_nem_rede() {
+    for exemplo in [
+        "exemplos/pagina-estilo.um",
+        "exemplos/servidor-local.um",
+        "exemplos/discord.um",
+    ] {
+        let (saida, _, ok) = rodar_com_entrada(&["verificar", exemplo], "");
+        assert!(ok, "{}", exemplo);
+        assert!(saida.contains("Verificação concluída:"), "{}", saida);
+    }
+    // Importar de URL e extensao oficial tambem verificam sem rede/token.
+    let pasta = pasta_temporaria("verificar-url");
+    let programa = pasta.join("prog.um");
+    std::fs::write(
+        &programa,
+        "importar \"https://exemplo.com/minha-lib.um\"\nimportar + \"estilo\"\nimportar + \"servidor\"\nmostrar (\"oi\")\n",
+    )
+    .unwrap();
+    let saida = um()
+        .args(["verificar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(
+        saida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+}
+
+#[test]
+fn servidor_local_responde_rotas_e_desliga_sozinho() {
+    let pasta = pasta_temporaria("servidor-rotas");
+    let (mut filho, porta) = subir_servidor(
+        &pasta,
+        "importar + \"servidor\"\n\
+         servidor_ligar(0, {\"/\": \"Oi do localhost!\", \"/sobre\": \"<h1>Sobre</h1>\"}, 3)\n",
+    );
+    let (status, corpo) = requisitar(porta, "/");
+    assert_eq!(status, 200);
+    assert_eq!(corpo, "Oi do localhost!");
+    let (status, corpo) = requisitar(porta, "/sobre");
+    assert_eq!(status, 200);
+    assert!(corpo.contains("<h1>Sobre</h1>"), "{}", corpo);
+    let (status, corpo) = requisitar(porta, "/nada");
+    assert_eq!(status, 404);
+    assert!(corpo.contains("rota não encontrada"), "{}", corpo);
+    // Depois das 3 visitas o processo termina sozinho.
+    let saida = filho.wait().unwrap();
+    assert!(saida.success());
+}
+
+#[test]
+fn servidor_pagina_do_estilo_no_localhost() {
+    let pasta = pasta_temporaria("servidor-pagina");
+    let (mut filho, porta) = subir_servidor(
+        &pasta,
+        "importar + \"estilo\"\n\
+         importar + \"servidor\"\n\
+         a \"pagina\" eh igual a (pagina_nova(\"Oi do localhost!\"))\n\
+         pagina_cor(pagina, \"fundo\", \"rosa_claro\")\n\
+         pagina_adicionar(pagina, elemento(\"titulo\", \"Oi do localhost!\"))\n\
+         servidor_pagina(0, pagina, 1)\n",
+    );
+    let (status, corpo) = requisitar(porta, "/");
+    assert_eq!(status, 200);
+    assert!(corpo.contains("<title>Oi do localhost!</title>"), "{}", corpo);
+    assert!(corpo.contains("background-color: #ffd6e0"), "{}", corpo);
+    assert!(filho.wait().unwrap().success());
+}
+
+#[test]
+fn servidor_arquivos_serve_index_e_recusa_fora_da_pasta() {
+    let pasta = pasta_temporaria("servidor-arquivos");
+    let site = pasta.join("site");
+    std::fs::create_dir_all(&site).unwrap();
+    std::fs::write(site.join("index.html"), "<h1>Meu site</h1>").unwrap();
+    std::fs::write(pasta.join("segredo.txt"), "segredo").unwrap();
+    let (mut filho, porta) = subir_servidor(
+        &pasta,
+        "importar + \"servidor\"\nservidor_arquivos(0, \"site\", 2)\n",
+    );
+    let (status, corpo) = requisitar(porta, "/");
+    assert_eq!(status, 200);
+    assert!(corpo.contains("Meu site"), "{}", corpo);
+    let (status, corpo) = requisitar(porta, "/../segredo.txt");
+    assert!(status == 403 || status == 404, "status {}", status);
+    assert!(!corpo.contains("segredo"), "{}", corpo);
+    assert!(filho.wait().unwrap().success());
+}
+
+#[test]
+fn servidor_buscar_e_localhost_buscar() {
+    // Um programa liga o servidor; outro busca nele com a propria UM.
+    let pasta = pasta_temporaria("servidor-buscar");
+    let (mut filho, porta) = subir_servidor(
+        &pasta,
+        "importar + \"servidor\"\nservidor_ligar(0, \"resposta do localhost\", 1)\n",
+    );
+    let programa = pasta.join("cliente.um");
+    std::fs::write(
+        &programa,
+        format!(
+            "importar + \"servidor\"\n\
+             a \"resposta\" eh igual a (localhost_buscar({}, \"/\"))\n\
+             mostrar ((status) - de (resposta))\n\
+             mostrar ((corpo) - de (resposta))\n",
+            porta
+        ),
+    )
+    .unwrap();
+    let saida = um()
+        .args(["rodar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(
+        saida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&saida.stdout),
+        "200\nresposta do localhost\n"
+    );
+    assert!(filho.wait().unwrap().success());
+}

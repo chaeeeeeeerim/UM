@@ -512,47 +512,85 @@ mostrar (tamanho(resposta))
 
 ---
 
-## 13. Bibliotecas: usar
+## 13. Importadores: bibliotecas e extensões
 
-`usar "nome"` carrega o arquivo `bibliotecas/nome.um` e disponibiliza suas
-magias. A ordem de busca é: diretório do programa, diretório superior,
-diretório atual, diretórios da variável `UM_LIBS`, diretório do executável
-e diretório de bibliotecas da instalação
-(`~/.local/share/um/bibliotecas` ou `$PREFIX/share/um/bibliotecas` no
-Termux).
+A UM importa em duas categorias:
 
-### usar "discord"
+- **Biblioteca** importa de forma normal: `importar "discord"`. As formas
+  antigas `usar "discord"` (português e espanhol) e `use "discord"`
+  (inglês) continuam equivalentes.
+- **Extensão** importa com o sinal de mais: `importar + "estilo"`. As
+  extensões oficiais são nativas do núcleo e suas magias só ficam
+  disponíveis depois desse import; chamar uma magia de extensão sem
+  importar produz erro com a orientação exata de importação.
+
+Importar a mesma biblioteca ou extensão duas vezes não a recarrega. O
+comando `um bibliotecas` lista as bibliotecas e extensões disponíveis, e
+`um importar "discord"` / `um importar + "estilo"` instala e reconhece uma
+biblioteca oficial ou confirma uma extensão oficial.
+
+### Categorias de biblioteca: `importar "nome"`
+
+Na importação de biblioteca, a UM procura nesta ordem:
+
+1. **Arquivo local**: caminho direto (`importar "minhas-coisas/ajudante"`)
+   ou `bibliotecas/<nome>.um` ao lado do programa, uma pasta acima, na
+   pasta atual, nos diretórios da variável `UM_LIBS`, ao lado do
+   executável, na pasta de bibliotecas da instalação
+   (`~/.local/share/um/bibliotecas` ou `$PREFIX/share/um/bibliotecas` no
+   Termux) e em `~/.um/bibliotecas` (ou `$UM_HOME/bibliotecas`).
+2. **Biblioteca oficial embutida**: `discord`, `telegram` e `banco` vêm
+   embutidas no executável. Se o arquivo não estiver em disco, a UM o
+   instala e reconhece sozinha em `~/.um/bibliotecas/<nome>.um` (ou
+   `$UM_HOME/bibliotecas`) e carrega de lá; se não puder gravar, carrega
+   da fonte embutida mesmo assim. Portanto, `importar "discord"` funciona
+   mesmo executando somente o binário, sem a pasta `bibliotecas/`.
+3. **Biblioteca da internet**: `importar "https://exemplo.com/minha-lib.um"`
+   baixa o arquivo com o `curl` do sistema, guarda em cache em
+   `~/.um/bibliotecas/baixadas/` e, nas próximas execuções, utiliza o
+   cache sem baixar novamente. Somente o endereço exatamente escrito no
+   programa é acessado. A verificação com `um verificar` não acessa a
+   rede nem requer token para biblioteca oficial, biblioteca de URL ou
+   extensão oficial; biblioteca e extensão locais são verificadas de
+   forma recursiva.
+
+Se a biblioteca não for localizada, o erro lista as bibliotecas oficiais
+e explica as categorias e onde colocar um arquivo próprio.
+
+### importar "discord"
 
 Envia e lê mensagens no Discord. O token do bot deve constar na variável
 de ambiente `DISCORD_TOKEN` e **nunca** deve ser escrito no programa.
 
 ```um
-usar "discord"
+importar "discord"
 discord_enviar("123456789", "Oi, mundo! ")
 a "mensagens" eh igual a (discord_ler("123456789", 5))
 discord_apagar("123456789", "987654321")
 ```
 
 O número corresponde ao identificador do canal. Atualmente estão
-disponíveis o envio, a leitura das mensagens recentes e a exclusão. O
-suporte em tempo real por gateway pertence ao desenvolvimento futuro.
+disponíveis o envio, a leitura das mensagens recentes e a exclusão, por
+meio da API REST. O suporte em tempo real por gateway pertence ao
+desenvolvimento futuro.
 
-### usar "telegram"
+### importar "telegram"
 
 ```um
-usar "telegram"
+importar "telegram"
 telegram_enviar("123456789", "Oi, mundo! ")
 a "conversas" eh igual a (telegram_ler())
 ```
 
-O token deve constar na variável de ambiente `TELEGRAM_TOKEN`, obtido por meio do @BotFather.
+O token deve constar na variável de ambiente `TELEGRAM_TOKEN`, obtido por
+meio do @BotFather.
 
-### usar "banco"
+### importar "banco"
 
 Um banco de dados simples, persistido em arquivo JSON.
 
 ```um
-usar "banco"
+importar "banco"
 banco_guardar("meu-banco.json", "pontos", 1000)
 mostrar (banco_pegar("meu-banco.json", "pontos")) -- 1000
 banco_apagar("meu-banco.json", "pontos")
@@ -563,8 +601,145 @@ banco_salvar("meu-banco.json", tudo)
 ### Criação de bibliotecas próprias
 
 Crie o arquivo `bibliotecas/minhas-magias.um` contendo as magias desejadas
-e utilize `usar "minhas-magias"` em qualquer programa. As magias passam,
-então, a estar disponíveis na linguagem.
+e utilize `importar "minhas-magias"` em qualquer programa. As magias
+passam, então, a estar disponíveis na linguagem.
+
+### Extensão oficial estilo: `importar + "estilo"`
+
+A primeira extensão oficial mistura HTML e CSS na UM: com um único
+programa `.um` é possível utilizar imagens, cores e montar páginas
+gráficas completas, gerando um único arquivo `.html` com o CSS embutido
+em `<style>`, sem criar arquivos `.css` e `.html` separados.
+
+```um
+importar + "estilo"
+a "pagina" eh igual a (pagina_nova("Minha página"))
+pagina_cor(pagina, "fundo", "rosa_claro")
+pagina_cor(pagina, "texto", "#5b2140")
+a "titulo" eh igual a (elemento("titulo", "Oi!"))
+estilo(titulo, "cor", "rosa_choque")
+estilo(titulo, "tamanho", "42px")
+estilo(titulo, "alinhamento", "centro")
+pagina_adicionar(pagina, titulo)
+a "foto" eh igual a (imagem("foto.png", "descrição da foto"))
+estilo(foto, "largura", "240px")
+estilo(foto, "cantos", "24px")
+pagina_adicionar(pagina, foto)
+a "caixa" eh igual a (elemento("caixa"))
+estilo(caixa, "fundo", "branco")
+estilo(caixa, "preenchimento", "16px")
+adicionar_elemento(caixa, elemento("texto", "Dentro da caixa"))
+pagina_adicionar(pagina, caixa)
+pagina_salvar(pagina, "minha-pagina.html")
+mostrar (pagina_html(pagina))
+```
+
+Um exemplo executável está disponível: `um rodar exemplos/pagina-estilo.um`
+cria `minha-pagina.html` ao lado do programa.
+
+| Magia | Descrição |
+| --- | --- |
+| `pagina_nova(titulo)` | cria uma página com o título informado |
+| `pagina_cor(pagina, "fundo", cor)` | define a cor de fundo da página |
+| `pagina_cor(pagina, "texto", cor)` | define a cor do texto da página |
+| `elemento(tipo, texto)` | cria um elemento: `titulo`, `subtitulo`, `texto`, `caixa`, `botao`, `separador`, `lista` ou `item`; `elemento("ligacao", texto, endereco)` cria uma ligação |
+| `imagem(endereco, descricao)` | cria uma imagem com endereço e descrição (texto alternativo) |
+| `estilo(alvo, propriedade, valor)` | aplica estilo a um elemento ou à página |
+| `pagina_adicionar(pagina, elemento)` | coloca o elemento na página |
+| `adicionar_elemento(caixa, elemento)` | coloca o elemento dentro de uma caixa |
+| `pagina_html(pagina)` | devolve o HTML completo, com CSS embutido |
+| `pagina_salvar(pagina, "arquivo.html")` | grava o HTML completo e devolve `sim` |
+| `cor(nome)` | devolve o código hexadecimal da cor nomeada, como `cor("rosa")` devolve `#ff8fab` |
+
+Endereços de imagem e ligação aceitos: arquivo relativo (`"foto.png"`),
+`https://`, `http://` e `data:image/`. Esquemas como `javascript:` são
+recusados com erro. O texto e os atributos são escapados: escrever
+`elemento("texto", "<b>oi</b>")` apresenta o texto literal, sem injeção
+de HTML.
+
+Propriedades de `estilo` em português: `cor`, `fundo`, `imagem_fundo`,
+`tamanho`, `fonte`, `alinhamento`, `largura`, `altura`, `largura_maxima`,
+`largura_minima`, `altura_maxima`, `altura_minima`, `margem`,
+`preenchimento`, `cantos`, `borda`, `sombra`, `peso`, `posicao`,
+`exibicao`, `espacamento_entre`, `espacamento_letras`, `altura_linha`,
+`estilo_fonte`, `decoracao`, `opacidade`, `cursor`, `transbordo`,
+`alinhar_itens`, `justificar`, `direcao` e `flexivel`. Uma propriedade
+CSS real com hífen também passa diretamente, como
+`estilo(titulo, "letter-spacing", "1px")`, para versatilidade. Valores
+como `"centro"`, `"esquerda"`, `"direita"`, `"negrito"` e `"italico"` são
+traduzidos para o CSS.
+
+Cores nomeadas em português: `rosa`, `rosa_claro`, `rosa_choque`,
+`vermelho`, `azul`, `azul_claro`, `verde`, `amarelo`, `roxo`, `laranja`,
+`marrom`, `dourado`, `preto`, `branco`, `cinza` e `transparente`. O
+código hexadecimal (`"#5b2140"`), `rgb(...)` e nomes de cor do próprio
+CSS também são aceitos. O HTML gerado contém `<!DOCTYPE html>`,
+`lang="pt-BR"`, `meta viewport`, título escapado, `<style>` com classes
+geradas estáveis e legíveis (`.um-pagina`, `.um-elemento-1`, ...) e o
+corpo da página.
+
+### Extensão oficial servidor: `importar + "servidor"`
+
+A segunda extensão oficial liga um servidor HTTP local real (localhost e
+servidores locais), sem dependências externas. Os apelidos
+`importar + "localhost"` e `importar + "servidor-local"` também são
+aceitos.
+
+```um
+importar + "servidor"
+servidor_ligar(8080, "Oi do localhost!")
+```
+
+O servidor imprime o endereço `http://localhost:8080/` e bloqueia o
+programa até Ctrl+C. Por padrão, escuta somente em `127.0.0.1`
+(localhost), ou seja, somente o próprio aparelho acessa.
+
+| Magia | Descrição |
+| --- | --- |
+| `servidor_ligar(porta, conteudo)` | serve o conteúdo até Ctrl+C |
+| `servidor_ligar(porta, conteudo, visitas)` | serve até atender o número de visitas informado e desliga sozinho |
+| `servidor_ligar(porta, conteudo, visitas, endereco)` | o endereço `"0.0.0.0"` expõe o servidor na rede local; outros aparelhos da rede poderão acessar, portanto deve ser utilizado com cuidado |
+| `servidor_pagina(porta, pagina[, visitas])` | atalho para servir uma página da extensão estilo |
+| `servidor_arquivos(porta, pasta[, visitas])` | serve os arquivos estáticos locais da pasta, com `index.html` na raiz |
+| `servidor_buscar("http://localhost:8080/caminho")` | busca em um servidor `http://` e devolve `{status, corpo}` |
+| `localhost_buscar(porta, "/caminho")` | atalho de `servidor_buscar` para o localhost |
+
+O conteúdo de `servidor_ligar` pode ser: texto (HTML se começar com `<`,
+caso contrário texto simples), uma página da extensão estilo, ou um mapa
+de rotas:
+
+```um
+importar + "servidor"
+servidor_ligar(8080, {"/": "Página inicial", "/sobre": "<h1>Sobre</h1>"})
+```
+
+Rota desconhecida responde 404 em português. Os métodos `GET` e `HEAD`
+são atendidos, com `Content-Type` e `Content-Length` corretos. Em
+`servidor_arquivos`, os tipos comuns são reconhecidos (html, css, js,
+png, jpg, svg, json, txt) e caminhos fora da pasta servida, como
+`../segredo.txt`, são recusados. `servidor_buscar` atende `http://` por
+TCP nativo; para `https://`, continuam valendo `buscar` e
+`internet_requisicao`, que utilizam o `curl` do sistema.
+
+Combinando as duas extensões, a página montada no estilo é servida no
+localhost pelo mesmo programa; um exemplo executável está disponível em
+`exemplos/servidor-local.um` (verifique com
+`um verificar exemplos/servidor-local.um` ou execute e abra
+`http://localhost:8080/` no navegador do mesmo aparelho).
+
+### Criação de extensões próprias
+
+Extensão própria é um arquivo `extensoes/<nome>.um`, escrito em UM,
+procurado ao lado do programa, na pasta de extensões da instalação e em
+`~/.um/extensoes` (ou `$UM_HOME/extensoes`):
+
+```um
+importar + "minha-extensao"
+```
+
+O instalador cria a pasta de extensões da instalação e copia
+`extensoes/*.um` quando existirem no repositório; as extensões oficiais
+`estilo` e `servidor` são nativas do executável e não requerem arquivo.
 
 ---
 
@@ -575,8 +750,11 @@ então, a estar disponíveis na linguagem.
 | `um` | terminal interativo com memória das caixinhas. Comandos internos: `ajuda`, `caixinhas`, `sair` |
 | `um rodar programa.um` | roda um programa |
 | `um programa.um` | forma abreviada do comando anterior |
-| `um verificar programa.um` | verifica a sintaxe do programa e das bibliotecas utilizadas, sem executá-lo |
+| `um verificar programa.um` | verifica a sintaxe do programa e das bibliotecas e extensões importadas, sem executá-lo e sem rede nem token |
 | `um novo nome` | cria um programa inicial denominado `nome.um` |
+| `um importar "discord"` | instala e reconhece uma biblioteca oficial em `~/.um/bibliotecas` |
+| `um importar + "estilo"` | confirma que a extensão oficial está disponível |
+| `um bibliotecas` | lista bibliotecas oficiais e instaladas e extensões oficiais |
 | `um --ajuda` | apresenta a ajuda |
 | `um --versao` | apresenta a versão |
 
@@ -650,7 +828,14 @@ Um exemplo executável está disponível: `um rodar exemplos/multilingue.um`.
 | `magia` / `devolver` | `magic` / `return` | `magia` / `devolver` |
 | `tentar` / `pegar` | `try` / `catch` | `intentar` / `atrapar` (ou `capturar`) |
 | `perguntar(...)` | `ask(...)` | `preguntar(...)` |
-| `usar "discord"` | `use "discord"` | `usar "discord"` |
+| `importar "discord"` (antigo: `usar "discord"`) | `import "discord"` (antigo: `use "discord"`) | `importar "discord"` (antigo: `usar "discord"`) |
+| `importar + "estilo"` | `import + "style"` | `importar + "estilo"` |
+| `importar + "servidor"` | `import + "server"` | `importar + "servidor"` |
+| `pagina_nova` / `pagina_cor` / `pagina_adicionar` | `new_page` / `page_color` / `page_add` | `pagina_nueva` / `pagina_color` / `pagina_agregar` |
+| `elemento` / `imagem` / `estilo` / `cor` | `element` / `image` / `style` / `color` | `elemento` / `imagen` / `estilo` / `color` |
+| `adicionar_elemento` / `pagina_html` / `pagina_salvar` | `add_element` / `page_html` / `page_save` | `anadir_elemento` / `pagina_html` / `guardar_pagina` |
+| `servidor_ligar` / `servidor_pagina` / `servidor_arquivos` | `server_start` / `server_page` / `server_files` | `servidor_iniciar` / `servidor_pagina` / `servidor_archivos` |
+| `servidor_buscar` / `localhost_buscar` | `server_fetch` / `localhost_fetch` | `servidor_buscar` / `buscar_localhost` |
 | `sim` / `nao` / `nada` | `yes` / `true`, `no` / `false`, `nothing` / `none` | `sí` / `verdadero`, `no` / `falso`, `nada` |
 | `e` / `ou` / `nao` | `and` / `or` / `not` | `y` / `o` / `no` |
 | `maior que` / `menor que` | `greater than` / `less than` | `mayor que` / `menor que` |
@@ -667,8 +852,9 @@ As utilidades incorporadas também possuem formas alternativas: `tamanho` = `siz
 
 No terminal interativo: `ajuda` = `help` = `ayuda`,
 `caixinhas` = `boxes` = `cajitas`, `sair` = `exit` = `salir`.
-Na interface de linha de comando: `um run`, `um check`, `um new` (e `um ejecutar`,
-`um comprobar`, `um nuevo`) são equivalentes aos comandos em português.
+Na interface de linha de comando: `um run`, `um check`, `um new`, `um import` e
+`um libraries` (e `um ejecutar`, `um comprobar`, `um nuevo`, `um importar` e
+`um bibliotecas`) são equivalentes aos comandos em português.
 
 ### Regras dos demais idiomas
 
@@ -706,7 +892,11 @@ incorporação deverá preservar a compatibilidade existente.
 5. Lista conta a partir do **1**.
 6. `adicionar a "x" a "ficha"` **liga**, não copia.
 7. Tokens e senhas **nunca** devem ser escritos no programa; utilize `ambiente("...")`.
-8. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
+8. Biblioteca importa normal (`importar "discord"`); extensão importa com
+   mais (`importar + "estilo"`, `importar + "servidor"`) e suas magias só
+   existem depois do import. O servidor escuta somente no localhost por
+   padrão.
+9. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
  não é vergonha, é o programa conversando com você.
 
 ---

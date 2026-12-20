@@ -15,12 +15,13 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.3.0";
+pub const VERSAO: &str = "0.4.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -491,7 +492,9 @@ enum ComandoTipo {
     Magia(String, Vec<String>, Vec<Comando>),
     Devolver(Option<Expr>),
     Tentar(Vec<Comando>, Option<String>, Vec<Comando>),
-    Usar(String),
+    /// importar "nome" (biblioteca) ou importar + "nome" (extensao).
+    /// O segundo campo e verdadeiro somente na forma com +.
+    Usar(String, bool),
     DarErro(Expr),
     Parar,
     Continuar,
@@ -731,6 +734,7 @@ impl Parser {
             "return" | "regresar" => "devolver",
             "try" | "intentar" => "tentar",
             "use" => "usar",
+            "import" => "importar",
             "throw" | "fail" | "fallar" => "falhar",
             "stop" | "break" => "parar",
             "continue" => "continuar",
@@ -999,10 +1003,18 @@ impl Parser {
                 self.esperar_fim("tentar")?;
                 ComandoTipo::Tentar(corpo, nome_erro, socorro)
             }
-            "usar" => {
+            "usar" | "importar" => {
+                // Biblioteca: importar "discord" (usar/use sao formas antigas).
+                // Extensao: importar + "estilo" / import + "style".
                 self.avancar();
+                let extensao = if self.eh_simbolo("+") {
+                    self.avancar();
+                    true
+                } else {
+                    false
+                };
                 let nome = self.esperar_nome()?;
-                ComandoTipo::Usar(nome)
+                ComandoTipo::Usar(nome, extensao)
             }
             "dar" => {
                 self.avancar();
@@ -1546,7 +1558,10 @@ pub struct Interpretador {
     respostas: VecDeque<String>,
     argumentos: Vec<String>,
     pasta_base: PathBuf,
-    bibliotecas_carregadas: HashSet<PathBuf>,
+    bibliotecas_carregadas: HashSet<String>,
+    extensoes_carregadas: HashSet<String>,
+    /// Pasta do usuario da UM (~/.um ou $UM_HOME); os testes podem trocar.
+    pasta_usuario: Option<PathBuf>,
     profundidade: usize,
     semente: u64,
     pub ultima_expressao: Option<Valor>,
@@ -1568,6 +1583,8 @@ impl Interpretador {
             argumentos: Vec::new(),
             pasta_base: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             bibliotecas_carregadas: HashSet::new(),
+            extensoes_carregadas: HashSet::new(),
+            pasta_usuario: None,
             profundidade: 0,
             semente,
             ultima_expressao: None,
@@ -1821,8 +1838,12 @@ impl Interpretador {
                     }
                 }
             }
-            ComandoTipo::Usar(nome) => {
-                self.carregar_biblioteca(nome, linha)?;
+            ComandoTipo::Usar(nome, extensao) => {
+                if *extensao {
+                    self.carregar_extensao(nome, linha)?;
+                } else {
+                    self.carregar_biblioteca(nome, linha)?;
+                }
                 Ok(Fluxo::Normal)
             }
             ComandoTipo::DarErro(expr) => {
@@ -2143,6 +2164,24 @@ impl Interpretador {
             }
         }
         let canonica = alias_utilidade(&chave);
+        // Magias de extensão oficial so destravam depois do importar +.
+        if let Some(extensao) = extensao_da_magia(canonica) {
+            if !self.extensoes_carregadas.contains(extensao) {
+                return Err(Falha::Erro(
+                    ErroUm::novo(
+                        linha,
+                        format!(
+                            "a magia \"{}\" pertence a extensão \"{}\", que ainda não foi importada",
+                            nome, extensao
+                        ),
+                    )
+                    .com_dica(format!(
+                        "importe a extensão no início do programa: importar + \"{}\"",
+                        extensao
+                    )),
+                ));
+            }
+        }
         self.chamar_pronta(canonica, nome, args, linha)
     }
 
@@ -2194,47 +2233,321 @@ impl Interpretador {
         }
     }
 
-    fn carregar_biblioteca(&mut self, nome: &str, linha: usize) -> Resultado<()> {
-        let caminho = encontrar_biblioteca(nome, &self.pasta_base).ok_or_else(|| {
-            Falha::Erro(
-                ErroUm::novo(
-                    linha,
-                    format!("biblioteca \"{}\" não localizada", nome),
-                )
-.com_dica(format!(
-                    "ela precisa ser um arquivo bibliotecas/{}.um do lado do programa ou na pasta de bibliotecas da UM",
-                    nome
-                )),
-            )
-        })?;
-        let canonico = caminho
-.canonicalize()
-.unwrap_or_else(|_| caminho.clone());
-        if self.bibliotecas_carregadas.contains(&canonico) {
+    fn pasta_usuario(&self) -> Option<PathBuf> {
+        if let Some(pasta) = &self.pasta_usuario {
+            return Some(pasta.clone());
+        }
+        pasta_usuario_um()
+    }
+
+    /// Executa a fonte de uma biblioteca/extensao uma unica vez por chave.
+    fn executar_fonte_importada(
+        &mut self,
+        chave: String,
+        fonte: &str,
+        pasta_da_fonte: Option<PathBuf>,
+    ) -> Resultado<()> {
+        if self.bibliotecas_carregadas.contains(&chave) {
             return Ok(());
         }
-        self.bibliotecas_carregadas.insert(canonico);
-        let fonte = std::fs::read_to_string(&caminho).map_err(|e| {
-            Falha::erro(
-                linha,
-                format!("não foi possível ler a biblioteca \"{}\": {}", nome, e),
-            )
-        })?;
-        let comandos = analisar(&fonte).map_err(Falha::Erro)?;
+        self.bibliotecas_carregadas.insert(chave);
+        let comandos = analisar(fonte).map_err(Falha::Erro)?;
         let pasta_anterior = self.pasta_base.clone();
-        if let Some(pasta) = caminho.parent() {
-            self.pasta_base = pasta.to_path_buf();
+        if let Some(pasta) = pasta_da_fonte {
+            self.pasta_base = pasta;
         }
         let resultado = self.executar_bloco(&comandos);
         self.pasta_base = pasta_anterior;
         resultado?;
         Ok(())
     }
+
+    fn carregar_arquivo_importado(
+        &mut self,
+        caminho: &Path,
+        nome: &str,
+        linha: usize,
+    ) -> Resultado<()> {
+        let canonico = caminho
+            .canonicalize()
+            .unwrap_or_else(|_| caminho.to_path_buf());
+        let fonte = std::fs::read_to_string(caminho).map_err(|e| {
+            Falha::erro(
+                linha,
+                format!("não foi possível ler \"{}\": {}", nome, e),
+            )
+        })?;
+        let pasta = caminho.parent().map(|p| p.to_path_buf());
+        self.executar_fonte_importada(
+            format!("arquivo:{}", canonico.display()),
+            &fonte,
+            pasta,
+        )
+    }
+
+    /// importar "nome" — categorias, nesta ordem:
+    /// 1. arquivo local (caminho direto ou bibliotecas/<nome>.um);
+    /// 2. biblioteca oficial embutida no executável (discord, telegram,
+    ///    banco), instalada em ~/.um/bibliotecas quando possivel;
+    /// 3. biblioteca da internet: importar "https://.../lib.um", baixada
+    ///    com o curl do sistema e guardada em cache.
+    fn carregar_biblioteca(&mut self, nome: &str, linha: usize) -> Resultado<()> {
+        if eh_url(nome) {
+            return self.carregar_biblioteca_url(nome, linha);
+        }
+        if let Some(caminho) = encontrar_biblioteca(nome, &self.pasta_base) {
+            return self.carregar_arquivo_importado(&caminho, nome, linha);
+        }
+        if let Some(fonte) = biblioteca_oficial(nome) {
+            let chave_oficial = norm(nome);
+            // A UM instala e reconhece a biblioteca oficial sozinha: grava
+            // em ~/.um/bibliotecas (ou $UM_HOME/bibliotecas) e carrega de
+            // la; se nao puder gravar, carrega da fonte embutida mesmo assim.
+            if let Some(caminho) =
+                instalar_biblioteca_oficial(self.pasta_usuario().as_deref(), &chave_oficial)
+            {
+                return self.carregar_arquivo_importado(&caminho, nome, linha);
+            }
+            return self.executar_fonte_importada(
+                format!("oficial:{}", chave_oficial),
+                fonte,
+                None,
+            );
+        }
+        Err(Falha::Erro(
+            ErroUm::novo(
+                linha,
+                format!("biblioteca \"{}\" não localizada", nome),
+            )
+            .com_dica(format!(
+                "categorias de importação: biblioteca oficial ({}), com importar \"discord\"; \
+                 biblioteca própria, como arquivo bibliotecas/{}.um ao lado do programa ou em ~/.um/bibliotecas; \
+                 biblioteca da internet, com importar \"https://exemplo.com/{}.um\"; \
+                 extensão oficial, com importar + \"estilo\" ou importar + \"servidor\". \
+                 Veja a lista com: um bibliotecas",
+                nomes_bibliotecas_oficiais(),
+                nome,
+                nome
+            )),
+        ))
+    }
+
+    fn carregar_biblioteca_url(&mut self, url: &str, linha: usize) -> Resultado<()> {
+        let chave = format!("url:{}", url);
+        if self.bibliotecas_carregadas.contains(&chave) {
+            return Ok(());
+        }
+        let cache = self
+            .pasta_usuario()
+            .map(|p| p.join("bibliotecas").join("baixadas").join(nome_cache_url(url)));
+        if let Some(caminho) = &cache {
+            if caminho.is_file() {
+                // Cache: nas proximas vezes nao baixa de novo.
+                let fonte = std::fs::read_to_string(caminho).map_err(|e| {
+                    Falha::erro(linha, format!("não foi possível ler o cache de \"{}\": {}", url, e))
+                })?;
+                let pasta = caminho.parent().map(|p| p.to_path_buf());
+                return self.executar_fonte_importada(chave, &fonte, pasta);
+            }
+        }
+        let fonte = baixar_texto_url(url, linha)?;
+        if let Some(caminho) = &cache {
+            if let Some(pasta) = caminho.parent() {
+                let _ = std::fs::create_dir_all(pasta);
+            }
+            let _ = std::fs::write(caminho, &fonte);
+        }
+        let pasta = cache
+            .as_ref()
+            .and_then(|c| c.parent().map(|p| p.to_path_buf()));
+        self.executar_fonte_importada(chave, &fonte, pasta)
+    }
+
+    /// importar + "nome" — extensao. As oficiais (estilo, servidor) sao
+    /// nativas do nucleo e so destravam suas magias depois deste import.
+    /// Extensão própria: arquivo extensoes/<nome>.um escrito em UM.
+    fn carregar_extensao(&mut self, nome: &str, linha: usize) -> Resultado<()> {
+        if let Some(oficial) = extensao_oficial(nome) {
+            self.extensoes_carregadas.insert(oficial.to_string());
+            return Ok(());
+        }
+        if let Some(caminho) = encontrar_extensao(nome, &self.pasta_base) {
+            let chave = norm(nome).replace('-', "_");
+            if self.extensoes_carregadas.contains(&chave) {
+                return Ok(());
+            }
+            self.carregar_arquivo_importado(&caminho, nome, linha)?;
+            self.extensoes_carregadas.insert(chave);
+            return Ok(());
+        }
+        Err(Falha::Erro(
+            ErroUm::novo(linha, format!("extensão \"{}\" não localizada", nome))
+                .com_dica(format!(
+                    "extensões oficiais: importar + \"estilo\" (páginas com HTML e CSS misturados) e \
+                     importar + \"servidor\" (localhost e servidores locais). \
+                     Extensão própria: crie o arquivo extensoes/{}.um ao lado do programa ou em ~/.um/extensoes. \
+                     Biblioteca comum importa sem o sinal de mais: importar \"discord\"",
+                    nome
+                )),
+        ))
+    }
 }
 
-/// Onde a UM procura `usar "nome"` (arquivo bibliotecas/<nome>.um), nessa ordem:
-/// do lado do programa, uma pasta acima, pasta atual, $UM_LIBS, do lado do
-/// executavel, ~/.local/share/um, $PREFIX/share/um (Termux) e ~/.um.
+/// Bibliotecas oficiais embutidas no executavel, para `importar "discord"`
+/// funcionar mesmo com o binario solto, sem a pasta bibliotecas/.
+const BIBLIOTECAS_OFICIAIS: &[(&str, &str)] = &[
+    ("discord", include_str!("../bibliotecas/discord.um")),
+    ("telegram", include_str!("../bibliotecas/telegram.um")),
+    ("banco", include_str!("../bibliotecas/banco.um")),
+];
+
+fn biblioteca_oficial(nome: &str) -> Option<&'static str> {
+    let chave = norm(nome);
+    BIBLIOTECAS_OFICIAIS
+        .iter()
+        .find(|(n, _)| *n == chave)
+        .map(|(_, fonte)| *fonte)
+}
+
+fn nomes_bibliotecas_oficiais() -> String {
+    BIBLIOTECAS_OFICIAIS
+        .iter()
+        .map(|(n, _)| *n)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Extensões oficiais nativas: nome canonico em portugues.
+fn extensao_oficial(nome: &str) -> Option<&'static str> {
+    match norm(nome).replace('-', "_").as_str() {
+        "estilo" | "style" => Some("estilo"),
+        "servidor" | "server" | "localhost" | "servidor_local" | "local_server" => {
+            Some("servidor")
+        }
+        _ => None,
+    }
+}
+
+/// A qual extensão oficial uma magia (nome canonico) pertence, se pertencer.
+fn extensao_da_magia(canonica: &str) -> Option<&'static str> {
+    match canonica {
+        "pagina_nova" | "pagina_cor" | "pagina_adicionar" | "elemento" | "imagem"
+        | "estilo" | "adicionar_elemento" | "pagina_html" | "pagina_salvar" | "cor" => {
+            Some("estilo")
+        }
+        "servidor_ligar" | "servidor_pagina" | "servidor_arquivos" | "servidor_buscar"
+        | "localhost_buscar" => Some("servidor"),
+        _ => None,
+    }
+}
+
+fn eh_url(nome: &str) -> bool {
+    let baixo = nome.to_ascii_lowercase();
+    baixo.starts_with("http://") || baixo.starts_with("https://")
+}
+
+/// Pasta do usuario da UM: $UM_HOME, ou ~/.um.
+fn pasta_usuario_um() -> Option<PathBuf> {
+    if let Ok(um_home) = std::env::var("UM_HOME") {
+        if !um_home.is_empty() {
+            return Some(PathBuf::from(um_home));
+        }
+    }
+    std::env::var("HOME")
+        .ok()
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".um"))
+}
+
+/// Grava a biblioteca oficial em <pasta_usuario>/bibliotecas/<nome>.um, se
+/// ainda nao existir, e devolve o caminho. Nao substitui arquivo existente
+/// (a pessoa pode ter ajustado a copia dela).
+fn instalar_biblioteca_oficial(pasta_usuario: Option<&Path>, nome: &str) -> Option<PathBuf> {
+    let fonte = biblioteca_oficial(nome)?;
+    let pasta = pasta_usuario?.join("bibliotecas");
+    let caminho = pasta.join(format!("{}.um", norm(nome)));
+    if caminho.is_file() {
+        return Some(caminho);
+    }
+    std::fs::create_dir_all(&pasta).ok()?;
+    std::fs::write(&caminho, fonte).ok()?;
+    Some(caminho)
+}
+
+/// Nome seguro de arquivo de cache para uma URL importada.
+fn nome_cache_url(url: &str) -> String {
+    // FNV-1a: resumo curto e estavel para evitar colisao entre URLs.
+    let mut resumo: u64 = 0xcbf29ce484222325;
+    for byte in url.bytes() {
+        resumo ^= byte as u64;
+        resumo = resumo.wrapping_mul(0x100000001b3);
+    }
+    let base = url.rsplit('/').next().unwrap_or("biblioteca");
+    let base = base.split(['?', '#']).next().unwrap_or("biblioteca");
+    let limpo: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let limpo = if limpo.is_empty() || limpo == ".um" {
+        "biblioteca.um".to_string()
+    } else if limpo.ends_with(".um") {
+        limpo
+    } else {
+        format!("{}.um", limpo)
+    };
+    format!("{}-{:016x}.um", limpo.trim_end_matches(".um"), resumo)
+}
+
+/// Baixa o texto de uma URL com o curl do sistema (a std do Rust nao tem
+/// TLS). Somente a URL exatamente escrita no programa e acessada.
+fn baixar_texto_url(url: &str, linha: usize) -> Resultado<String> {
+    let saida = std::process::Command::new("curl")
+        .args(["-fsSL", "--max-time", "30", url])
+        .output()
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Falha::Erro(
+                    ErroUm::novo(
+                        linha,
+                        "para importar biblioteca da internet, a UM requer o curl, que não está instalado",
+                    )
+                    .com_dica("no Termux: pkg install curl; no Linux: instale o pacote curl"),
+                )
+            } else {
+                Falha::erro(linha, format!("não foi possível executar o curl: {}", e))
+            }
+        })?;
+    if !saida.status.success() {
+        let detalhe = String::from_utf8_lossy(&saida.stderr).trim().to_string();
+        return Err(Falha::Erro(
+            ErroUm::novo(
+                linha,
+                format!("não foi possível baixar a biblioteca de \"{}\"", url),
+            )
+            .com_dica(format!(
+                "verifique o endereço e a conexão. Detalhe do curl: {}",
+                detalhe
+            )),
+        ));
+    }
+    String::from_utf8(saida.stdout).map_err(|_| {
+        Falha::erro(
+            linha,
+            format!("a biblioteca baixada de \"{}\" não é texto válido", url),
+        )
+    })
+}
+
+/// Onde a UM procura `importar "nome"` (arquivo bibliotecas/<nome>.um),
+/// nessa ordem: do lado do programa, uma pasta acima, pasta atual,
+/// $UM_LIBS, do lado do executavel, ~/.local/share/um, $PREFIX/share/um
+/// (Termux), $UM_HOME/bibliotecas e ~/.um/bibliotecas.
 pub fn pastas_bibliotecas(pasta_base: &Path) -> Vec<PathBuf> {
     let mut pastas = vec![
         pasta_base.join("bibliotecas"),
@@ -2260,7 +2573,9 @@ pub fn pastas_bibliotecas(pasta_base: &Path) -> Vec<PathBuf> {
     }
     if let Ok(home) = std::env::var("HOME") {
         pastas.push(PathBuf::from(&home).join(".local/share/um/bibliotecas"));
-        pastas.push(PathBuf::from(&home).join(".um/bibliotecas"));
+    }
+    if let Some(pasta_usuario) = pasta_usuario_um() {
+        pastas.push(pasta_usuario.join("bibliotecas"));
     }
     pastas
 }
@@ -2271,7 +2586,7 @@ pub fn encontrar_biblioteca(nome: &str, pasta_base: &Path) -> Option<PathBuf> {
     } else {
         format!("{}.um", nome)
     };
-    // caminho direto, tipo usar "minhas-coisas/ajudante"
+    // caminho direto, tipo importar "minhas-coisas/ajudante"
     let direto = pasta_base.join(&arquivo);
     if direto.is_file() {
         return Some(direto);
@@ -2284,6 +2599,54 @@ pub fn encontrar_biblioteca(nome: &str, pasta_base: &Path) -> Option<PathBuf> {
     }
     None
 }
+
+/// Onde a UM procura extensão propria `importar + "nome"`
+/// (arquivo extensoes/<nome>.um): ao lado do programa, na instalacao e em
+/// ~/.um/extensoes (ou $UM_HOME/extensoes).
+pub fn pastas_extensoes(pasta_base: &Path) -> Vec<PathBuf> {
+    let mut pastas = vec![
+        pasta_base.join("extensoes"),
+        pasta_base.join("../extensoes"),
+        PathBuf::from("extensoes"),
+    ];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(pasta_exe) = exe.parent() {
+            pastas.push(pasta_exe.join("extensoes"));
+            pastas.push(pasta_exe.join("../share/um/extensoes"));
+            pastas.push(pasta_exe.join("../extensoes"));
+        }
+    }
+    if let Ok(prefix) = std::env::var("PREFIX") {
+        pastas.push(PathBuf::from(prefix).join("share/um/extensoes"));
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        pastas.push(PathBuf::from(&home).join(".local/share/um/extensoes"));
+    }
+    if let Some(pasta_usuario) = pasta_usuario_um() {
+        pastas.push(pasta_usuario.join("extensoes"));
+    }
+    pastas
+}
+
+pub fn encontrar_extensao(nome: &str, pasta_base: &Path) -> Option<PathBuf> {
+    let arquivo = if nome.ends_with(".um") {
+        nome.to_string()
+    } else {
+        format!("{}.um", nome)
+    };
+    let direto = pasta_base.join("extensoes").join(&arquivo);
+    if direto.is_file() {
+        return Some(direto);
+    }
+    for pasta in pastas_extensoes(pasta_base) {
+        let candidato = pasta.join(&arquivo);
+        if candidato.is_file() {
+            return Some(candidato);
+        }
+    }
+    None
+}
+
 
 /// Apelidos (aliases) das utilidades prontas: portugues eh o nome
 /// principal; ingles e espanhol chamam a mesma utilidade.
@@ -2350,6 +2713,24 @@ fn alias_utilidade(chave: &str) -> &str {
         "http_request" | "peticion_internet" | "solicitud_internet" => "internet_requisicao",
         "map_put" | "poner_en_mapa" => "colocar_no_mapa",
         "map_remove" | "quitar_del_mapa" => "tirar_do_mapa",
+        // extensao estilo (importar + "estilo" / import + "style")
+        "page_new" | "new_page" | "pagina_nueva" | "crear_pagina" | "nova_pagina" => "pagina_nova",
+        "page_color" | "pagina_color" => "pagina_cor",
+        "page_add" | "pagina_anadir" | "pagina_agregar" => "pagina_adicionar",
+        "element" => "elemento",
+        "image" | "imagen" => "imagem",
+        "style" => "estilo",
+        "add_element" | "anadir_elemento" | "agregar_elemento" => "adicionar_elemento",
+        "page_html" => "pagina_html",
+        "page_save" | "save_page" | "guardar_pagina" | "pagina_guardar" => "pagina_salvar",
+        "color" => "cor",
+        // extensao servidor (importar + "servidor" / import + "server")
+        "server_start" | "start_server" | "servidor_iniciar" | "iniciar_servidor"
+        | "servidor_encender" | "encender_servidor" | "localhost_ligar" => "servidor_ligar",
+        "server_page" => "servidor_pagina",
+        "server_files" | "servidor_archivos" | "archivos_servidor" => "servidor_arquivos",
+        "server_fetch" | "server_get" | "buscar_servidor" => "servidor_buscar",
+        "localhost_fetch" | "localhost_get" | "buscar_localhost" => "localhost_buscar",
         outra => outra,
     }
 }
@@ -3060,6 +3441,353 @@ impl Interpretador {
                     )),
                 }
             }
+            // ---- extensao estilo (importar + "estilo") ----
+            "pagina_nova" => {
+                let titulo = if args.is_empty() {
+                    "Minha página".to_string()
+                } else {
+                    arg_texto(&args, 0, nome, linha)?
+                };
+                Ok(mapa_um(
+                    "pagina",
+                    vec![
+                        ("_um_tipo", Valor::Texto("pagina".to_string())),
+                        ("titulo", Valor::Texto(titulo)),
+                        (
+                            "elementos",
+                            Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                        ),
+                        (
+                            "estilos",
+                            Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                        ),
+                    ],
+                ))
+            }
+            "pagina_cor" => {
+                falta(3)?;
+                if !eh_do_tipo(&args[0], "pagina") {
+                    return Err(Falha::erro(
+                        linha,
+                        "pagina_cor requer uma página criada com pagina_nova(...)",
+                    ));
+                }
+                let onde = norm(&arg_texto(&args, 1, nome, linha)?);
+                let propriedade = match onde.as_str() {
+                    "fundo" | "background" | "fondo" => "background-color",
+                    "texto" | "text" | "cor" | "color" => "color",
+                    outra => {
+                        return Err(Falha::Erro(
+                            ErroUm::novo(
+                                linha,
+                                format!("pagina_cor não reconhece \"{}\"", outra),
+                            )
+                            .com_dica(
+                                "assim: pagina_cor(pagina, \"fundo\", \"rosa_claro\") ou pagina_cor(pagina, \"texto\", \"#5b2140\")",
+                            ),
+                        ))
+                    }
+                };
+                let valor = valor_css(
+                    propriedade,
+                    &arg_texto(&args, 2, nome, linha)?,
+                    linha,
+                )?;
+                aplicar_estilo(&args[0], propriedade, &valor);
+                Ok(args[0].clone())
+            }
+            "elemento" => {
+                falta(1)?;
+                let tipo = arg_texto(&args, 0, nome, linha)?;
+                if marca_do_elemento(&tipo).is_none() {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            format!("tipo de elemento não reconhecido: \"{}\"", tipo),
+                        )
+                        .com_dica(
+                            "tipos: titulo, subtitulo, texto, caixa, botao, ligacao, separador, lista, item; imagem tem magia propria: imagem(\"foto.png\", \"descrição\")",
+                        ),
+                    ));
+                }
+                let texto = if args.len() > 1 {
+                    arg_texto(&args, 1, nome, linha)?
+                } else {
+                    String::new()
+                };
+                let mut campos: Vec<(&str, Valor)> = vec![
+                    ("_um_tipo", Valor::Texto("elemento".to_string())),
+                    ("tipo", Valor::Texto(norm(&tipo))),
+                    ("texto", Valor::Texto(texto)),
+                    (
+                        "filhos",
+                        Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                    ),
+                    (
+                        "estilos",
+                        Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                    ),
+                ];
+                if marca_do_elemento(&tipo) == Some("a") {
+                    // elemento("ligacao", "texto", "endereco")
+                    let endereco = if args.len() > 2 {
+                        arg_texto(&args, 2, nome, linha)?
+                    } else {
+                        return Err(Falha::Erro(
+                            ErroUm::novo(linha, "ligacao requer texto e endereço")
+                                .com_dica(
+                                    "assim: elemento(\"ligacao\", \"clique aqui\", \"https://exemplo.com\")",
+                                ),
+                        ));
+                    };
+                    validar_endereco(&endereco, linha, "ligacao")?;
+                    campos.push(("endereco", Valor::Texto(endereco)));
+                }
+                Ok(mapa_um("elemento", campos))
+            }
+            "imagem" => {
+                falta(1)?;
+                let endereco = arg_texto(&args, 0, nome, linha)?;
+                validar_endereco(&endereco, linha, "imagem")?;
+                let descrição = if args.len() > 1 {
+                    arg_texto(&args, 1, nome, linha)?
+                } else {
+                    String::new()
+                };
+                Ok(mapa_um(
+                    "elemento",
+                    vec![
+                        ("_um_tipo", Valor::Texto("elemento".to_string())),
+                        ("tipo", Valor::Texto("imagem".to_string())),
+                        ("texto", Valor::Texto(String::new())),
+                        ("endereco", Valor::Texto(endereco)),
+                        ("descrição", Valor::Texto(descrição)),
+                        (
+                            "filhos",
+                            Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                        ),
+                        (
+                            "estilos",
+                            Valor::Lista(Rc::new(RefCell::new(Vec::new()))),
+                        ),
+                    ],
+                ))
+            }
+            "estilo" => {
+                falta(3)?;
+                if !eh_do_tipo(&args[0], "elemento") && !eh_do_tipo(&args[0], "pagina") {
+                    return Err(Falha::erro(
+                        linha,
+                        "estilo requer um elemento ou uma página da extensão estilo",
+                    ));
+                }
+                let propriedade =
+                    propriedade_css(&arg_texto(&args, 1, nome, linha)?, linha)?;
+                let valor_bruto = match &args[2] {
+                    Valor::Numero(n) => fmt_numero(*n),
+                    outro => mostrar_valor(outro),
+                };
+                let valor = valor_css(&propriedade, &valor_bruto, linha)?;
+                aplicar_estilo(&args[0], &propriedade, &valor);
+                Ok(args[0].clone())
+            }
+            "pagina_adicionar" => {
+                falta(2)?;
+                if !eh_do_tipo(&args[0], "pagina") {
+                    return Err(Falha::erro(
+                        linha,
+                        "pagina_adicionar requer uma página criada com pagina_nova(...)",
+                    ));
+                }
+                if !eh_do_tipo(&args[1], "elemento") {
+                    return Err(Falha::erro(
+                        linha,
+                        "pagina_adicionar requer um elemento criado com elemento(...) ou imagem(...)",
+                    ));
+                }
+                acrescentar_elemento(&args[0], "elementos", args[1].clone());
+                Ok(args[0].clone())
+            }
+            "adicionar_elemento" => {
+                falta(2)?;
+                if !eh_do_tipo(&args[0], "elemento") {
+                    return Err(Falha::erro(
+                        linha,
+                        "adicionar_elemento requer uma caixa criada com elemento(\"caixa\")",
+                    ));
+                }
+                if !eh_do_tipo(&args[1], "elemento") {
+                    return Err(Falha::erro(
+                        linha,
+                        "adicionar_elemento requer um elemento criado com elemento(...) ou imagem(...)",
+                    ));
+                }
+                acrescentar_elemento(&args[0], "filhos", args[1].clone());
+                Ok(args[0].clone())
+            }
+            "pagina_html" => {
+                falta(1)?;
+                Ok(Valor::Texto(pagina_para_html(&args[0], linha)?))
+            }
+            "pagina_salvar" => {
+                falta(2)?;
+                let html = pagina_para_html(&args[0], linha)?;
+                let caminho_texto = arg_texto(&args, 1, nome, linha)?;
+                let caminho = {
+                    let p = PathBuf::from(&caminho_texto);
+                    if p.is_absolute() {
+                        p
+                    } else {
+                        self.pasta_base.join(p)
+                    }
+                };
+                if let Some(pasta) = caminho.parent() {
+                    if !pasta.as_os_str().is_empty() {
+                        let _ = std::fs::create_dir_all(pasta);
+                    }
+                }
+                std::fs::write(&caminho, html)
+                    .map(|_| Valor::SimNao(true))
+                    .map_err(|e| {
+                        Falha::erro(
+                            linha,
+                            format!(
+                                "não foi possível salvar a página em \"{}\": {}",
+                                caminho_texto, e
+                            ),
+                        )
+                    })
+            }
+            "cor" => {
+                falta(1)?;
+                Ok(Valor::Texto(cor_hex(
+                    &arg_texto(&args, 0, nome, linha)?,
+                    linha,
+                )?))
+            }
+            // ---- extensao servidor (importar + "servidor") ----
+            "servidor_ligar" => {
+                falta(2)?;
+                let porta = arg_numero(&args, 0, nome, linha)?;
+                if !(0.0..=65535.0).contains(&porta) {
+                    return Err(Falha::erro(
+                        linha,
+                        "a porta do servidor deve ficar entre 0 e 65535 (exemplo: 8080)",
+                    ));
+                }
+                let conteudo = conteudo_servidor_de_valor(&args[1], linha)?;
+                // servidor_ligar(porta, conteudo[, visitas[, endereco]])
+                let mut visitas: Option<u64> = None;
+                let mut endereco = "127.0.0.1".to_string();
+                for extra in args.iter().skip(2) {
+                    match extra {
+                        Valor::Numero(n) if *n > 0.0 => visitas = Some(*n as u64),
+                        Valor::Texto(t) => endereco = t.clone(),
+                        Valor::Nada => {}
+                        outro => {
+                            return Err(Falha::erro(
+                                linha,
+                                format!(
+                                    "servidor_ligar: parametro não reconhecido: {}",
+                                    mostrar_valor(outro)
+                                ),
+                            ))
+                        }
+                    }
+                }
+                self.servir(porta as u16, &endereco, conteudo, visitas, linha)
+            }
+            "servidor_pagina" => {
+                falta(2)?;
+                let porta = arg_numero(&args, 0, nome, linha)?;
+                if !(0.0..=65535.0).contains(&porta) {
+                    return Err(Falha::erro(
+                        linha,
+                        "a porta do servidor deve ficar entre 0 e 65535 (exemplo: 8080)",
+                    ));
+                }
+                if !eh_do_tipo(&args[1], "pagina") {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            "servidor_pagina requer uma página da extensão estilo",
+                        )
+                        .com_dica(
+                            "importe as duas extensoes: importar + \"estilo\" e importar + \"servidor\"; crie a página com pagina_nova(...)",
+                        ),
+                    ));
+                }
+                let conteudo = conteudo_servidor_de_valor(&args[1], linha)?;
+                let visitas = match args.get(2) {
+                    Some(Valor::Numero(n)) if *n > 0.0 => Some(*n as u64),
+                    _ => None,
+                };
+                self.servir(porta as u16, "127.0.0.1", conteudo, visitas, linha)
+            }
+            "servidor_arquivos" => {
+                falta(2)?;
+                let porta = arg_numero(&args, 0, nome, linha)?;
+                if !(0.0..=65535.0).contains(&porta) {
+                    return Err(Falha::erro(
+                        linha,
+                        "a porta do servidor deve ficar entre 0 e 65535 (exemplo: 8080)",
+                    ));
+                }
+                let pasta_texto = arg_texto(&args, 1, nome, linha)?;
+                let pasta = {
+                    let p = PathBuf::from(&pasta_texto);
+                    if p.is_absolute() {
+                        p
+                    } else {
+                        self.pasta_base.join(p)
+                    }
+                };
+                if !pasta.is_dir() {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            format!("pasta não localizada: \"{}\"", pasta_texto),
+                        )
+                        .com_dica(
+                            "assim: servidor_arquivos(8080, \"minha-pasta\") serve os arquivos dessa pasta, com index.html na raiz",
+                        ),
+                    ));
+                }
+                let visitas = match args.get(2) {
+                    Some(Valor::Numero(n)) if *n > 0.0 => Some(*n as u64),
+                    _ => None,
+                };
+                self.servir(
+                    porta as u16,
+                    "127.0.0.1",
+                    ConteudoServidor::Arquivos(pasta),
+                    visitas,
+                    linha,
+                )
+            }
+            "servidor_buscar" => {
+                falta(1)?;
+                let url = arg_texto(&args, 0, nome, linha)?;
+                let resposta = buscar_http_local(&url, linha)?;
+                Ok(mapa_resposta(resposta))
+            }
+            "localhost_buscar" => {
+                falta(1)?;
+                let porta = arg_numero(&args, 0, nome, linha)? as u16;
+                let caminho = if args.len() > 1 {
+                    arg_texto(&args, 1, nome, linha)?
+                } else {
+                    "/".to_string()
+                };
+                let caminho = if caminho.starts_with('/') {
+                    caminho
+                } else {
+                    format!("/{}", caminho)
+                };
+                let url = format!("http://localhost:{}{}", porta, caminho);
+                let resposta = buscar_http_local(&url, linha)?;
+                Ok(mapa_resposta(resposta))
+            }
             _ => Err(Falha::Erro(
                 ErroUm::novo(
                     linha,
@@ -3403,6 +4131,911 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
     }
 }
 
+// ---------------------------------------------------------------- extensao estilo
+//
+// importar + "estilo": HTML e CSS misturados na UM. A pessoa monta a página
+// com magias (pagina_nova, elemento, imagem, estilo...) e a UM gera um
+// unico arquivo .html com o CSS embutido em <style>, sem arquivos .css e
+// .html separados escritos a mao.
+
+fn mapa_um(tipo: &str, campos: Vec<(&str, Valor)>) -> Valor {
+    Valor::Objeto(Rc::new(RefCell::new(Objeto {
+        nome: Some(tipo.to_string()),
+        campos: campos
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), Rc::new(RefCell::new(v))))
+            .collect(),
+    })))
+}
+
+fn campo_valor(valor: &Valor, chave: &str) -> Option<Valor> {
+    match valor {
+        Valor::Objeto(o) => o
+            .borrow()
+            .campos
+            .iter()
+            .find(|(k, _)| k == chave)
+            .map(|(_, c)| c.borrow().clone()),
+        _ => None,
+    }
+}
+
+fn campo_texto(valor: &Valor, chave: &str) -> Option<String> {
+    match campo_valor(valor, chave) {
+        Some(Valor::Texto(t)) => Some(t),
+        _ => None,
+    }
+}
+
+fn definir_campo(valor: &Valor, chave: &str, novo: Valor) {
+    if let Valor::Objeto(o) = valor {
+        let mut objeto = o.borrow_mut();
+        if let Some((_, celula)) = objeto.campos.iter().find(|(k, _)| k == chave) {
+            *celula.borrow_mut() = novo;
+        } else {
+            objeto
+                .campos
+                .push((chave.to_string(), Rc::new(RefCell::new(novo))));
+        }
+    }
+}
+
+fn eh_do_tipo(valor: &Valor, tipo: &str) -> bool {
+    campo_texto(valor, "_um_tipo").as_deref() == Some(tipo)
+}
+
+fn escapar_html(texto: &str) -> String {
+    texto
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn escapar_atributo(texto: &str) -> String {
+    escapar_html(texto).replace('"', "&quot;")
+}
+
+/// Enderecos aceitos em imagem/ligacao: relativo, http://, https:// e
+/// data:image/. Esquemas perigosos (javascript: e afins) sao recusados.
+fn validar_endereco(endereco: &str, linha: usize, contexto: &str) -> Resultado<()> {
+    let limpo = endereco.trim();
+    let baixo = limpo.to_ascii_lowercase();
+    if limpo.is_empty() {
+        return Err(Falha::erro(
+            linha,
+            format!("{} requer um endereço não vazio", contexto),
+        ));
+    }
+    if baixo.starts_with("http://")
+        || baixo.starts_with("https://")
+        || baixo.starts_with("data:image/")
+        || baixo.starts_with('#')
+        || baixo.starts_with('/')
+        || baixo.starts_with("./")
+        || baixo.starts_with("../")
+    {
+        return Ok(());
+    }
+    // Relativo sem esquema: nao tem ':' antes de qualquer '/'.
+    let pos_dois_pontos = baixo.find(':');
+    let pos_barra = baixo.find('/');
+    let tem_esquema = match (pos_dois_pontos, pos_barra) {
+        (Some(c), Some(b)) => c < b,
+        (Some(_), None) => true,
+        _ => false,
+    };
+    if !tem_esquema {
+        return Ok(());
+    }
+    Err(Falha::Erro(
+        ErroUm::novo(
+            linha,
+            format!("endereco não permitido em {}: \"{}\"", contexto, endereco),
+        )
+        .com_dica(
+            "enderecos aceitos: arquivo relativo (\"foto.png\"), https://, http:// e data:image/. \
+             Esquemas como javascript: sao recusados por seguranca",
+        ),
+    ))
+}
+
+/// Cores nomeadas em portugues (e formas em ingles/espanhol) viram hex.
+fn cor_nomeada(nome: &str) -> Option<&'static str> {
+    Some(match norm(nome).replace('-', "_").as_str() {
+        "rosa" | "pink" => "#ff8fab",
+        "rosa_claro" | "light_pink" | "rosa_clara" => "#ffd6e0",
+        "rosa_choque" | "hot_pink" | "rosa_fuerte" => "#ff2e88",
+        "vermelho" | "red" | "rojo" => "#e63946",
+        "azul" | "blue" => "#4361ee",
+        "azul_claro" | "light_blue" | "celeste" => "#8ecae6",
+        "verde" | "green" => "#2a9d8f",
+        "amarelo" | "yellow" | "amarillo" => "#ffd60a",
+        "roxo" | "purple" | "morado" => "#7b2cbf",
+        "laranja" | "orange" | "naranja" => "#fb8500",
+        "marrom" | "brown" | "marron" => "#7f5539",
+        "dourado" | "gold" | "dorado" => "#d4af37",
+        "preto" | "black" | "negro" => "#1a1a1a",
+        "branco" | "white" | "blanco" => "#ffffff",
+        "cinza" | "gray" | "grey" | "gris" => "#8d99ae",
+        "transparente" | "transparent" => "transparent",
+        _ => return None,
+    })
+}
+
+fn cor_hex(nome: &str, linha: usize) -> Resultado<String> {
+    let limpo = nome.trim();
+    if let Some(hex) = cor_nomeada(limpo) {
+        return Ok(hex.to_string());
+    }
+    let baixo = limpo.to_ascii_lowercase();
+    if baixo.starts_with('#')
+        || baixo.starts_with("rgb(")
+        || baixo.starts_with("rgba(")
+        || baixo.starts_with("hsl(")
+        || baixo.starts_with("hsla(")
+    {
+        return Ok(limpo.to_string());
+    }
+    // Nome de cor do proprio CSS (pink, crimson, teal...): passa direto.
+    if !limpo.is_empty()
+        && limpo
+            .chars()
+            .all(|c| c.is_ascii_alphabetic())
+    {
+        return Ok(baixo);
+    }
+    Err(Falha::Erro(
+        ErroUm::novo(linha, format!("cor não reconhecida: \"{}\"", nome)).com_dica(
+            "cores nomeadas: rosa, rosa_claro, rosa_choque, vermelho, azul, verde, amarelo, \
+             roxo, laranja, marrom, dourado, preto, branco, cinza, transparente; \
+             ou escreva o hex, como \"#ff2e88\"",
+        ),
+    ))
+}
+
+/// Troca nomes de cores em portugues dentro de um valor de estilo
+/// (ex.: borda "2px solid rosa" vira "2px solid #ff8fab").
+fn traduzir_cores_no_valor(valor: &str) -> String {
+    valor
+        .split(' ')
+        .map(|parte| cor_nomeada(parte).map(|h| h.to_string()).unwrap_or_else(|| parte.to_string()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Propriedade de estilo em portugues -> propriedade CSS. Propriedade CSS
+/// real com hifen (ex.: "letter-spacing") passa direto, para versatilidade.
+fn propriedade_css(nome: &str, linha: usize) -> Resultado<String> {
+    let chave = norm(nome).replace('-', "_");
+    let css = match chave.as_str() {
+        "cor" | "color" => "color",
+        "fundo" | "background" | "cor_fundo" | "background_color" | "fondo" => {
+            "background-color"
+        }
+        "imagem_fundo" | "background_image" => "background-image",
+        "tamanho" | "font_size" | "tamano" => "font-size",
+        "fonte" | "font_family" | "fuente" => "font-family",
+        "alinhamento" | "text_align" | "alineacion" => "text-align",
+        "largura" | "width" | "ancho" => "width",
+        "altura" | "height" | "alto" => "height",
+        "largura_maxima" | "max_width" | "ancho_maximo" => "max-width",
+        "largura_minima" | "min_width" | "ancho_minimo" => "min-width",
+        "altura_maxima" | "max_height" | "alto_maximo" => "max-height",
+        "altura_minima" | "min_height" | "alto_minimo" => "min-height",
+        "margem" | "margin" | "margen" => "margin",
+        "preenchimento" | "padding" | "relleno" => "padding",
+        "cantos" | "border_radius" | "esquinas" => "border-radius",
+        "borda" | "border" | "borde" => "border",
+        "sombra" | "box_shadow" => "box-shadow",
+        "peso" | "font_weight" => "font-weight",
+        "posicao" | "position" | "posicion" => "position",
+        "exibicao" | "display" | "visualizacion" => "display",
+        "espacamento_entre" | "gap" | "espacio_entre" => "gap",
+        "espacamento_letras" | "letter_spacing" => "letter-spacing",
+        "altura_linha" | "line_height" => "line-height",
+        "estilo_fonte" | "font_style" => "font-style",
+        "decoracao" | "text_decoration" => "text-decoration",
+        "opacidade" | "opacity" | "opacidad" => "opacity",
+        "cursor" => "cursor",
+        "transbordo" | "overflow" => "overflow",
+        "alinhar_itens" | "align_items" => "align-items",
+        "justificar" | "justify_content" => "justify-content",
+        "direcao" | "flex_direction" | "direccion" => "flex-direction",
+        "flexivel" | "flex" => "flex",
+        "cima" | "top" | "arriba" => "top",
+        "baixo" | "bottom" | "abajo" => "bottom",
+        "esquerda" | "left" | "izquierda" => "left",
+        "direita" | "right" | "derecha" => "right",
+        "camada" | "z_index" => "z-index",
+        "transformacao" | "transform" => "transform",
+        "transicao" | "transition" => "transition",
+        _ => {
+            // Passagem direta de propriedade CSS real com hifen.
+            if nome.contains('-')
+                && nome
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '-')
+            {
+                return Ok(nome.to_string());
+            }
+            return Err(Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!("propriedade de estilo não reconhecida: \"{}\"", nome),
+                )
+                .com_dica(
+                    "propriedades em portugues: cor, fundo, tamanho, fonte, alinhamento, largura, \
+                     altura, largura_maxima, margem, preenchimento, cantos, borda, sombra, peso, \
+                     posicao, exibicao, espacamento_entre; ou uma propriedade CSS real com hifen, \
+                     como \"letter-spacing\"",
+                ),
+            ));
+        }
+    };
+    Ok(css.to_string())
+}
+
+fn valor_css(propriedade: &str, valor: &str, linha: usize) -> Resultado<String> {
+    let limpo = valor.trim();
+    if limpo.is_empty()
+        || limpo.contains(['<', '>', ';', '{', '}'])
+        || limpo.to_ascii_lowercase().contains("javascript:")
+        || limpo.to_ascii_lowercase().contains("expression(")
+    {
+        return Err(Falha::erro(
+            linha,
+            format!("valor de estilo não permitido: \"{}\"", valor),
+        ));
+    }
+    // Palavras de valor em portugues viram a palavra do CSS.
+    let traduzido = match norm(limpo).as_str() {
+        "centro" | "center" => "center".to_string(),
+        "esquerda" | "left" | "izquierda" => "left".to_string(),
+        "direita" | "right" | "derecha" => "right".to_string(),
+        "justificado" | "justify" => "justify".to_string(),
+        "negrito" | "bold" => "bold".to_string(),
+        "normal" => "normal".to_string(),
+        "italico" | "italic" => "italic".to_string(),
+        "nenhum" | "none" | "ninguno" => "none".to_string(),
+        "bloco" | "block" | "bloque" => "block".to_string(),
+        "flexivel" | "flex" => "flex".to_string(),
+        "grade" | "grid" => "grid".to_string(),
+        "fixo" | "fixed" | "fijo" => "fixed".to_string(),
+        "absoluto" | "absolute" => "absolute".to_string(),
+        "relativo" | "relative" => "relative".to_string(),
+        "coluna" | "column" | "columna" => "column".to_string(),
+        "linha" | "row" | "fila" => "row".to_string(),
+        _ => traduzir_cores_no_valor(limpo),
+    };
+    let _ = propriedade;
+    Ok(traduzido)
+}
+
+fn estilos_de(valor: &Valor) -> Vec<(String, String)> {
+    let mut saida = Vec::new();
+    if let Some(Valor::Lista(lista)) = campo_valor(valor, "estilos") {
+        for item in lista.borrow().iter() {
+            if let Valor::Lista(par) = item {
+                let par = par.borrow();
+                if let (Some(Valor::Texto(p)), Some(Valor::Texto(v))) =
+                    (par.first(), par.get(1))
+                {
+                    saida.push((p.clone(), v.clone()));
+                }
+            }
+        }
+    }
+    saida
+}
+
+fn aplicar_estilo(alvo: &Valor, propriedade: &str, valor: &str) {
+    let mut estilos = estilos_de(alvo);
+    if let Some(existente) = estilos.iter_mut().find(|(p, _)| p == propriedade) {
+        existente.1 = valor.to_string();
+    } else {
+        estilos.push((propriedade.to_string(), valor.to_string()));
+    }
+    let lista: Vec<Valor> = estilos
+        .into_iter()
+        .map(|(p, v)| {
+            Valor::Lista(Rc::new(RefCell::new(vec![
+                Valor::Texto(p),
+                Valor::Texto(v),
+            ])))
+        })
+        .collect();
+    definir_campo(alvo, "estilos", Valor::Lista(Rc::new(RefCell::new(lista))));
+}
+
+fn lista_de_elementos(valor: &Valor, chave: &str) -> Vec<Valor> {
+    match campo_valor(valor, chave) {
+        Some(Valor::Lista(lista)) => lista.borrow().clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn acrescentar_elemento(alvo: &Valor, chave: &str, elemento: Valor) {
+    let mut elementos = lista_de_elementos(alvo, chave);
+    elementos.push(elemento);
+    definir_campo(
+        alvo,
+        chave,
+        Valor::Lista(Rc::new(RefCell::new(elementos))),
+    );
+}
+
+/// Tipo de elemento em portugues/ingles/espanhol -> marca HTML.
+fn marca_do_elemento(tipo: &str) -> Option<&'static str> {
+    Some(match norm(tipo).replace('-', "_").as_str() {
+        "titulo" | "title" | "h1" => "h1",
+        "subtitulo" | "subtitle" | "h2" => "h2",
+        "texto" | "text" | "paragrafo" | "paragraph" | "p" => "p",
+        "caixa" | "box" | "caja" | "div" | "secao" | "section" => "div",
+        "botao" | "button" | "boton" => "button",
+        "ligacao" | "link" | "enlace" | "a" => "a",
+        "separador" | "separator" | "hr" => "hr",
+        "imagem" | "image" | "imagen" | "img" => "img",
+        "lista" | "list" | "ul" => "ul",
+        "item" | "li" => "li",
+        _ => return None,
+    })
+}
+
+fn coletar_estilos_elementos(
+    elementos: &[Valor],
+    contador: &mut usize,
+    regras: &mut Vec<String>,
+) {
+    for elemento in elementos {
+        *contador += 1;
+        let classe = format!("um-elemento-{}", contador);
+        let estilos = estilos_de(elemento);
+        if !estilos.is_empty() {
+            let corpo: Vec<String> = estilos
+                .iter()
+                .map(|(p, v)| format!("{}: {};", p, v))
+                .collect();
+            regras.push(format!(".{} {{ {} }}", classe, corpo.join(" ")));
+        }
+        let filhos = lista_de_elementos(elemento, "filhos");
+        coletar_estilos_elementos(&filhos, contador, regras);
+    }
+}
+
+fn renderizar_elemento(elemento: &Valor, contador: &mut usize, linha: usize) -> Resultado<String> {
+    *contador += 1;
+    let classe = format!("um-elemento-{}", contador);
+    let tipo = campo_texto(elemento, "tipo").unwrap_or_else(|| "texto".to_string());
+    let marca = marca_do_elemento(&tipo).unwrap_or("p");
+    let texto = campo_texto(elemento, "texto").unwrap_or_default();
+    if marca == "hr" {
+        return Ok(format!("<hr class=\"{}\">", classe));
+    }
+    if marca == "img" {
+        let endereco = campo_texto(elemento, "endereco").unwrap_or_default();
+        validar_endereco(&endereco, linha, "imagem")?;
+        let descrição = campo_texto(elemento, "descrição").unwrap_or_default();
+        return Ok(format!(
+            "<img class=\"{}\" src=\"{}\" alt=\"{}\">",
+            classe,
+            escapar_atributo(&endereco),
+            escapar_atributo(&descrição)
+        ));
+    }
+    let mut dentro = escapar_html(&texto);
+    for filho in lista_de_elementos(elemento, "filhos") {
+        dentro.push_str(&renderizar_elemento(&filho, contador, linha)?);
+    }
+    if marca == "a" {
+        let endereco = campo_texto(elemento, "endereco").unwrap_or_default();
+        validar_endereco(&endereco, linha, "ligacao")?;
+        return Ok(format!(
+            "<a class=\"{}\" href=\"{}\">{}</a>",
+            classe,
+            escapar_atributo(&endereco),
+            dentro
+        ));
+    }
+    Ok(format!(
+        "<{marca} class=\"{classe}\">{dentro}</{marca}>",
+        marca = marca,
+        classe = classe,
+        dentro = dentro
+    ))
+}
+
+/// Gera o HTML completo da página: doctype, lang pt-BR, meta viewport,
+/// titulo escapado, CSS embutido em <style> com classes geradas e o corpo.
+fn pagina_para_html(pagina: &Valor, linha: usize) -> Resultado<String> {
+    if !eh_do_tipo(pagina, "pagina") {
+        return Err(Falha::Erro(
+            ErroUm::novo(linha, "isto não é uma página da extensão estilo").com_dica(
+                "crie a página com: a \"pagina\" eh igual a (pagina_nova(\"Minha página\"))",
+            ),
+        ));
+    }
+    let titulo = campo_texto(pagina, "titulo").unwrap_or_else(|| "Minha página".to_string());
+    let elementos = lista_de_elementos(pagina, "elementos");
+    let mut regras: Vec<String> = vec![
+        "body { font-family: system-ui, sans-serif; margin: 24px; line-height: 1.5; }"
+            .to_string(),
+        "img { max-width: 100%; }".to_string(),
+        "button { cursor: pointer; }".to_string(),
+    ];
+    let estilos_pagina = estilos_de(pagina);
+    if !estilos_pagina.is_empty() {
+        let corpo: Vec<String> = estilos_pagina
+            .iter()
+            .map(|(p, v)| format!("{}: {};", p, v))
+            .collect();
+        regras.push(format!("body.um-pagina {{ {} }}", corpo.join(" ")));
+    }
+    let mut contador = 0usize;
+    coletar_estilos_elementos(&elementos, &mut contador, &mut regras);
+    let mut contador = 0usize;
+    let mut corpo = String::new();
+    for elemento in &elementos {
+        corpo.push_str(&renderizar_elemento(elemento, &mut contador, linha)?);
+        corpo.push('\n');
+    }
+    Ok(format!(
+        "<!DOCTYPE html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+         <title>{}</title>\n<style>\n{}\n</style>\n</head>\n\
+         <body class=\"um-pagina\">\n{}</body>\n</html>\n",
+        escapar_html(&titulo),
+        regras.join("\n"),
+        corpo
+    ))
+}
+
+
+// ---------------------------------------------------------------- extensao servidor
+//
+// importar + "servidor": servidor HTTP local real, com TcpListener da
+// biblioteca padrao, sem crates. Por padrao escuta somente em 127.0.0.1
+// (localhost); o endereco "0.0.0.0" expoe na rede local e deve ser usado
+// com cuidado. O servidor bloqueia o programa ate Ctrl+C, ou ate atender
+// o numero de visitas informado, quando ele e dado.
+
+enum ConteudoServidor {
+    /// (corpo, tipo de conteudo)
+    Fixo(Vec<u8>, String),
+    /// rotas: caminho -> (corpo, tipo de conteudo)
+    Rotas(Vec<(String, Vec<u8>, String)>),
+    /// pasta de arquivos estaticos locais
+    Arquivos(PathBuf),
+}
+
+fn conteudo_de_valor(valor: &Valor, linha: usize) -> Resultado<(Vec<u8>, String)> {
+    match valor {
+        Valor::Texto(texto) => {
+            if texto.trim_start().starts_with('<') {
+                Ok((texto.clone().into_bytes(), "text/html; charset=utf-8".to_string()))
+            } else {
+                Ok((texto.clone().into_bytes(), "text/plain; charset=utf-8".to_string()))
+            }
+        }
+        _ if eh_do_tipo(valor, "pagina") => Ok((
+            pagina_para_html(valor, linha)?.into_bytes(),
+            "text/html; charset=utf-8".to_string(),
+        )),
+        outro => Ok((
+            mostrar_valor(outro).into_bytes(),
+            "text/plain; charset=utf-8".to_string(),
+        )),
+    }
+}
+
+fn conteudo_servidor_de_valor(valor: &Valor, linha: usize) -> Resultado<ConteudoServidor> {
+    if let Valor::Objeto(objeto) = valor {
+        if !eh_do_tipo(valor, "pagina") {
+            let campos = objeto.borrow().campos.clone();
+            let eh_rotas = !campos.is_empty()
+                && campos.iter().all(|(k, _)| k.starts_with('/'));
+            if eh_rotas {
+                let mut rotas = Vec::new();
+                for (caminho, celula) in campos {
+                    let conteudo = conteudo_de_valor(&celula.borrow().clone(), linha)?;
+                    rotas.push((caminho, conteudo.0, conteudo.1));
+                }
+                return Ok(ConteudoServidor::Rotas(rotas));
+            }
+        }
+    }
+    let (corpo, tipo) = conteudo_de_valor(valor, linha)?;
+    Ok(ConteudoServidor::Fixo(corpo, tipo))
+}
+
+fn decodificar_url(caminho: &str) -> String {
+    let bytes = caminho.as_bytes();
+    let mut saida: Vec<u8> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && (bytes[i + 1] as char).is_ascii_hexdigit()
+            && (bytes[i + 2] as char).is_ascii_hexdigit()
+        {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("0");
+            if let Ok(valor) = u8::from_str_radix(hex, 16) {
+                saida.push(valor);
+                i += 3;
+                continue;
+            }
+        }
+        saida.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&saida).to_string()
+}
+
+fn tipo_mime(caminho: &Path) -> &'static str {
+    match caminho
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") | Some("htm") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("txt") | Some("md") => "text/plain; charset=utf-8",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        _ => "application/octet-stream",
+    }
+}
+
+fn responder_http(
+    fluxo: &mut TcpStream,
+    status: u32,
+    motivo: &str,
+    tipo: &str,
+    corpo: &[u8],
+    somente_cabecalho: bool,
+) {
+    let cabecalho = format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        status,
+        motivo,
+        tipo,
+        corpo.len()
+    );
+    let _ = fluxo.write_all(cabecalho.as_bytes());
+    if !somente_cabecalho {
+        let _ = fluxo.write_all(corpo);
+    }
+    let _ = fluxo.flush();
+}
+
+/// Atende uma conexao e devolve verdadeiro se uma resposta foi enviada.
+fn atender_conexao(mut fluxo: TcpStream, conteudo: &ConteudoServidor) -> bool {
+    let _ = fluxo.set_read_timeout(Some(Duration::from_secs(10)));
+    let mut leitor = std::io::BufReader::new(match fluxo.try_clone() {
+        Ok(clone) => clone,
+        Err(_) => return false,
+    });
+    let mut primeira_linha = String::new();
+    if leitor.read_line(&mut primeira_linha).unwrap_or(0) == 0 {
+        return false;
+    }
+    // Consome os cabecalhos da requisicao.
+    loop {
+        let mut linha = String::new();
+        match leitor.read_line(&mut linha) {
+            Ok(0) => break,
+            Ok(_) if linha == "\r\n" || linha == "\n" => break,
+            Ok(_) => continue,
+            Err(_) => break,
+        }
+    }
+    let partes: Vec<&str> = primeira_linha.split_whitespace().collect();
+    if partes.len() < 2 {
+        responder_http(
+            &mut fluxo,
+            400,
+            "Bad Request",
+            "text/plain; charset=utf-8",
+            "Requisicao não reconhecida.".as_bytes(),
+            false,
+        );
+        return true;
+    }
+    let metodo = partes[0].to_ascii_uppercase();
+    let caminho_bruto = partes[1].split(['?', '#']).next().unwrap_or("/");
+    let caminho = decodificar_url(caminho_bruto);
+    if metodo != "GET" && metodo != "HEAD" {
+        responder_http(
+            &mut fluxo,
+            405,
+            "Method Not Allowed",
+            "text/plain; charset=utf-8",
+            "Metodo não permitido: este servidor local responde a GET e HEAD.".as_bytes(),
+            false,
+        );
+        return true;
+    }
+    let somente_cabecalho = metodo == "HEAD";
+    match conteudo {
+        ConteudoServidor::Fixo(corpo, tipo) => {
+            responder_http(&mut fluxo, 200, "OK", tipo, corpo, somente_cabecalho);
+        }
+        ConteudoServidor::Rotas(rotas) => {
+            match rotas.iter().find(|(rota, _, _)| rota == &caminho) {
+                Some((_, corpo, tipo)) => {
+                    responder_http(&mut fluxo, 200, "OK", tipo, corpo, somente_cabecalho);
+                }
+                None => {
+                    let corpo = format!(
+                        "404: rota não encontrada: {}. Rotas disponíveis: {}",
+                        caminho,
+                        rotas
+                            .iter()
+                            .map(|(r, _, _)| r.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    );
+                    responder_http(
+                        &mut fluxo,
+                        404,
+                        "Not Found",
+                        "text/plain; charset=utf-8",
+                        corpo.as_bytes(),
+                        somente_cabecalho,
+                    );
+                }
+            }
+        }
+        ConteudoServidor::Arquivos(raiz) => {
+            atender_arquivo(&mut fluxo, raiz, &caminho, somente_cabecalho);
+        }
+    }
+    true
+}
+
+fn atender_arquivo(
+    fluxo: &mut TcpStream,
+    raiz: &Path,
+    caminho: &str,
+    somente_cabecalho: bool,
+) {
+    let raiz_canonica = match raiz.canonicalize() {
+        Ok(r) => r,
+        Err(_) => {
+            responder_http(
+                fluxo,
+                500,
+                "Internal Server Error",
+                "text/plain; charset=utf-8",
+                "A pasta do servidor não foi localizada.".as_bytes(),
+                somente_cabecalho,
+            );
+            return;
+        }
+    };
+    let relativo = caminho.trim_start_matches('/');
+    let mut candidato = raiz_canonica.join(relativo);
+    if candidato.is_dir() {
+        candidato = candidato.join("index.html");
+    }
+    // Protecao contra ../: o arquivo final precisa ficar dentro da raiz.
+    let canonico = match candidato.canonicalize() {
+        Ok(c) => c,
+        Err(_) => {
+            let corpo = format!("404: arquivo não encontrado: {}", caminho);
+            responder_http(
+                fluxo,
+                404,
+                "Not Found",
+                "text/plain; charset=utf-8",
+                corpo.as_bytes(),
+                somente_cabecalho,
+            );
+            return;
+        }
+    };
+    if !canonico.starts_with(&raiz_canonica) || !canonico.is_file() {
+        responder_http(
+            fluxo,
+            403,
+            "Forbidden",
+            "text/plain; charset=utf-8",
+            "403: acesso recusado: o arquivo está fora da pasta servida.".as_bytes(),
+            somente_cabecalho,
+        );
+        return;
+    }
+    match std::fs::read(&canonico) {
+        Ok(corpo) => {
+            responder_http(
+                fluxo,
+                200,
+                "OK",
+                tipo_mime(&canonico),
+                &corpo,
+                somente_cabecalho,
+            );
+        }
+        Err(_) => {
+            responder_http(
+                fluxo,
+                500,
+                "Internal Server Error",
+                "text/plain; charset=utf-8",
+                "Não foi possível ler o arquivo.".as_bytes(),
+                somente_cabecalho,
+            );
+        }
+    }
+}
+
+/// Cliente HTTP simples por TCP nativo, para http:// (https continua pelo
+/// curl existente, com buscar/internet_requisicao).
+fn buscar_http_local(url: &str, linha: usize) -> Resultado<(u32, String)> {
+    let baixo = url.to_ascii_lowercase();
+    if baixo.starts_with("https://") {
+        return Err(Falha::Erro(
+            ErroUm::novo(
+                linha,
+                "servidor_buscar atende http:// (localhost e rede local); https requer o curl",
+            )
+            .com_dica("para https, utilize buscar(\"https://...\") ou internet_requisicao(...)"),
+        ));
+    }
+    let resto = url.strip_prefix("http://").ok_or_else(|| {
+        Falha::Erro(
+            ErroUm::novo(linha, format!("endereco não reconhecido: \"{}\"", url))
+                .com_dica("assim: servidor_buscar(\"http://localhost:8080/caminho\")"),
+        )
+    })?;
+    let (autoridade, caminho) = match resto.find('/') {
+        Some(pos) => (&resto[..pos], &resto[pos..]),
+        None => (resto, "/"),
+    };
+    let (hospedeiro, porta) = match autoridade.rsplit_once(':') {
+        Some((h, p)) => (
+            h.to_string(),
+            p.parse::<u16>().map_err(|_| {
+                Falha::erro(linha, format!("porta não reconhecida em \"{}\"", url))
+            })?,
+        ),
+        None => (autoridade.to_string(), 80),
+    };
+    let destino = if hospedeiro == "localhost" {
+        "127.0.0.1".to_string()
+    } else {
+        hospedeiro.clone()
+    };
+    let mut fluxo = TcpStream::connect((destino.as_str(), porta)).map_err(|e| {
+        Falha::Erro(
+            ErroUm::novo(
+                linha,
+                format!("não foi possível ligar em {}:{} ({})", hospedeiro, porta, e),
+            )
+            .com_dica("verifique se o servidor local está ligado nessa porta"),
+        )
+    })?;
+    let _ = fluxo.set_read_timeout(Some(Duration::from_secs(15)));
+    let requisicao = format!(
+        "GET {} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        caminho, autoridade
+    );
+    fluxo
+        .write_all(requisicao.as_bytes())
+        .map_err(|e| Falha::erro(linha, format!("falha ao enviar a requisição: {}", e)))?;
+    let mut resposta: Vec<u8> = Vec::new();
+    fluxo
+        .read_to_end(&mut resposta)
+        .map_err(|e| Falha::erro(linha, format!("falha ao ler a resposta: {}", e)))?;
+    let texto = String::from_utf8_lossy(&resposta).to_string();
+    let (cabecalhos, corpo) = match texto.split_once("\r\n\r\n") {
+        Some((c, b)) => (c.to_string(), b.to_string()),
+        None => (texto.clone(), String::new()),
+    };
+    let status: u32 = cabecalhos
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    let corpo = if cabecalhos
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        decodificar_chunked(&corpo)
+    } else {
+        corpo
+    };
+    Ok((status, corpo))
+}
+
+fn decodificar_chunked(corpo: &str) -> String {
+    let mut saida = String::new();
+    let mut resto = corpo;
+    loop {
+        let Some(pos) = resto.find("\r\n") else { break };
+        let tamanho =
+            usize::from_str_radix(resto[..pos].trim(), 16).unwrap_or(0);
+        if tamanho == 0 {
+            break;
+        }
+        let inicio = pos + 2;
+        let fim = (inicio + tamanho).min(resto.len());
+        saida.push_str(&resto[inicio..fim]);
+        resto = &resto[fim.min(resto.len())..];
+        resto = resto.strip_prefix("\r\n").unwrap_or(resto);
+    }
+    saida
+}
+
+impl Interpretador {
+    /// Liga o servidor e serve ate Ctrl+C ou ate o numero de visitas.
+    fn servir(
+        &mut self,
+        porta: u16,
+        endereco: &str,
+        conteudo: ConteudoServidor,
+        visitas: Option<u64>,
+        linha: usize,
+    ) -> Resultado<Valor> {
+        let ouvinte = TcpListener::bind((endereco, porta)).map_err(|e| {
+            Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!(
+                        "não foi possível ligar o servidor em {}:{} ({})",
+                        endereco, porta, e
+                    ),
+                )
+                .com_dica(
+                    "a porta pode estar ocupada por outro programa; tente outra porta, como 8081",
+                ),
+            )
+        })?;
+        let porta_real = ouvinte
+            .local_addr()
+            .map(|a| a.port())
+            .unwrap_or(porta);
+        if endereco == "0.0.0.0" {
+            self.imprimir(format!(
+                "Servidor ligado em http://localhost:{}/ e exposto na rede local (0.0.0.0). Cuidado: outros aparelhos da rede podem acessar. Ctrl+C para desligar.",
+                porta_real
+            ));
+        } else {
+            self.imprimir(format!(
+                "Servidor ligado em http://localhost:{}/ (somente neste aparelho). Ctrl+C para desligar.",
+                porta_real
+            ));
+        }
+        let _ = std::io::stdout().flush();
+        let mut atendidas: u64 = 0;
+        for conexao in ouvinte.incoming() {
+            match conexao {
+                Ok(fluxo) => {
+                    if atender_conexao(fluxo, &conteudo) {
+                        atendidas += 1;
+                        if let Some(limite) = visitas {
+                            if atendidas >= limite {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(_) => continue,
+            }
+        }
+        self.imprimir("Servidor desligado.".to_string());
+        Ok(Valor::SimNao(true))
+    }
+}
+
+
 // ---------------------------------------------------------------- CLI
 
 const AJUDA: &str = "\
@@ -3415,6 +5048,9 @@ Utilização:
   um programa.um          executa um programa (forma abreviada)
   um verificar prog.um    verifica a sintaxe, sem executar
   um novo nome            cria um programa inicial denominado nome.um
+  um importar \"discord\"   instala e reconhece uma biblioteca oficial
+  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor)
+  um bibliotecas          lista bibliotecas e extensões disponíveis
   um --ajuda              apresenta esta ajuda
   um --versao             apresenta a versão
 
@@ -3430,6 +5066,10 @@ Saída: 1000
 A UM também reconhece inglês e espanhol; o português é o idioma principal:
   the \"chaerin\" is equal a (5)
   la \"chaerin\" es igual a (5)
+
+Importadores: biblioteca importa normal (importar \"discord\", forma antiga
+usar \"discord\"); extensão importa com mais (importar + \"estilo\" para
+páginas com HTML e CSS misturados, importar + \"servidor\" para localhost).
 
 A documentação completa encontra-se no arquivo dicionary.md, que descreve
 cada palavra da linguagem de forma acessível.";
@@ -3466,6 +5106,10 @@ fn rodar_cli(args: &[String]) -> i32 {
                 return 1;
             }
             verificar_arquivo(&args[1])
+        }
+        "importar" | "import" => importar_cli(&args[1..]),
+        "bibliotecas" | "libraries" | "extensoes" | "extensions" | "extensiones" => {
+            bibliotecas_cli()
         }
         "novo" | "new" | "nuevo" => {
             if args.len() < 2 {
@@ -3539,41 +5183,75 @@ fn verificar_arquivo(caminho: &str) -> i32 {
     }
 }
 
-/// Confere a sintaxe do programa e das bibliotecas que ele usa, sem rodar nada.
+/// Confere a sintaxe do programa e das bibliotecas/extensoes que ele
+/// importa, sem executar nada: biblioteca oficial, biblioteca de URL e
+/// extensão oficial nao exigem rede nem token na verificacao; biblioteca
+/// ou extensao local e verificada recursivamente.
 fn verificar_fonte(
     fonte: &str,
     pasta_base: &Path,
     visitadas: &mut HashSet<PathBuf>,
 ) -> Result<(), String> {
     let comandos = analisar(fonte).map_err(|e| e.texto())?;
-    let mut bibliotecas = Vec::new();
-    coletar_usar(&comandos, &mut bibliotecas);
-    for nome in bibliotecas {
-        let caminho = encontrar_biblioteca(&nome, pasta_base).ok_or_else(|| {
-            format!(
-                "Erro: biblioteca não localizada: \"{}\" (bibliotecas/{}.um)",
-                nome, nome
-            )
-        })?;
-        let canonico = caminho.canonicalize().unwrap_or_else(|_| caminho.clone());
-        if !visitadas.insert(canonico) {
+    let mut importacoes = Vec::new();
+    coletar_usar(&comandos, &mut importacoes);
+    for (nome, extensao) in importacoes {
+        if extensao {
+            if extensao_oficial(&nome).is_some() {
+                continue;
+            }
+            let caminho = encontrar_extensao(&nome, pasta_base).ok_or_else(|| {
+                format!(
+                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\"",
+                    nome, nome
+                )
+            })?;
+            verificar_arquivo_importado(&caminho, &nome, visitadas)?;
             continue;
         }
-        let fonte_lib = std::fs::read_to_string(&caminho)
-.map_err(|e| format!("Erro: não foi possível ler a biblioteca \"{}\": {}", nome, e))?;
-        let pasta_lib = caminho
-.parent()
-.map(|p| p.to_path_buf())
-.unwrap_or_else(|| pasta_base.to_path_buf());
-        verificar_fonte(&fonte_lib, &pasta_lib, visitadas)?;
+        if eh_url(&nome) || biblioteca_oficial(&nome).is_some() {
+            // Se houver copia local da oficial, ela e verificada; sem copia,
+            // a fonte embutida ja e conhecida e nao exige rede nem token.
+            if let Some(caminho) = encontrar_biblioteca(&nome, pasta_base) {
+                verificar_arquivo_importado(&caminho, &nome, visitadas)?;
+            }
+            continue;
+        }
+        let caminho = encontrar_biblioteca(&nome, pasta_base).ok_or_else(|| {
+            format!(
+                "Erro: biblioteca não localizada: \"{}\" (bibliotecas/{}.um). Bibliotecas oficiais: {}. Veja: um bibliotecas",
+                nome,
+                nome,
+                nomes_bibliotecas_oficiais()
+            )
+        })?;
+        verificar_arquivo_importado(&caminho, &nome, visitadas)?;
     }
     Ok(())
 }
 
-fn coletar_usar(comandos: &[Comando], saida: &mut Vec<String>) {
+fn verificar_arquivo_importado(
+    caminho: &Path,
+    nome: &str,
+    visitadas: &mut HashSet<PathBuf>,
+) -> Result<(), String> {
+    let canonico = caminho.canonicalize().unwrap_or_else(|_| caminho.to_path_buf());
+    if !visitadas.insert(canonico) {
+        return Ok(());
+    }
+    let fonte = std::fs::read_to_string(caminho)
+        .map_err(|e| format!("Erro: não foi possível ler \"{}\": {}", nome, e))?;
+    let pasta = caminho
+        .parent()
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    verificar_fonte(&fonte, &pasta, visitadas)
+}
+
+fn coletar_usar(comandos: &[Comando], saida: &mut Vec<(String, bool)>) {
     for comando in comandos {
         match &comando.tipo {
-            ComandoTipo::Usar(nome) => saida.push(nome.clone()),
+            ComandoTipo::Usar(nome, extensao) => saida.push((nome.clone(), *extensao)),
             ComandoTipo::Se(ramos, senao) => {
                 for (_, corpo) in ramos {
                     coletar_usar(corpo, saida);
@@ -3594,6 +5272,181 @@ fn coletar_usar(comandos: &[Comando], saida: &mut Vec<String>) {
         }
     }
 }
+
+/// um importar "discord" / um importar + "estilo": instala e reconhece a
+/// biblioteca oficial, ou confirma a extensão oficial.
+fn importar_cli(args: &[String]) -> i32 {
+    let mut extensao = false;
+    let mut nome: Option<String> = None;
+    for arg in args {
+        if arg == "+" {
+            extensao = true;
+        } else if nome.is_none() {
+            nome = Some(arg.trim_matches('"').to_string());
+        }
+    }
+    let Some(nome) = nome else {
+        eprintln!(
+            "Erro: informe o que importar. Exemplos: um importar \"discord\"; um importar + \"estilo\""
+        );
+        return 1;
+    };
+    if extensao || extensao_oficial(&nome).is_some() {
+        if let Some(oficial) = extensao_oficial(&nome) {
+            println!(
+                "Extensão oficial \"{}\" disponível. Utilização no programa: importar + \"{}\"",
+                oficial, oficial
+            );
+            return 0;
+        }
+        let pasta_base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        if let Some(caminho) = encontrar_extensao(&nome, &pasta_base) {
+            println!(
+                "Extensao \"{}\" localizada em {}. Utilização: importar + \"{}\"",
+                nome,
+                caminho.display(),
+                nome
+            );
+            return 0;
+        }
+        eprintln!(
+            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\" e \"servidor\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
+            nome, nome
+        );
+        return 1;
+    }
+    if eh_url(&nome) {
+        let pasta_usuario = pasta_usuario_um();
+        let cache = pasta_usuario
+            .as_ref()
+            .map(|p| p.join("bibliotecas").join("baixadas").join(nome_cache_url(&nome)));
+        if let Some(caminho) = &cache {
+            if caminho.is_file() {
+                println!(
+                    "Biblioteca de \"{}\" já está no cache: {}. Utilização: importar \"{}\"",
+                    nome,
+                    caminho.display(),
+                    nome
+                );
+                return 0;
+            }
+        }
+        return match baixar_texto_url(&nome, 0) {
+            Ok(fonte) => {
+                if let Some(caminho) = &cache {
+                    if let Some(pasta) = caminho.parent() {
+                        let _ = std::fs::create_dir_all(pasta);
+                    }
+                    let _ = std::fs::write(caminho, &fonte);
+                    println!(
+                        "Biblioteca baixada de \"{}\" e guardada em {}. Utilização: importar \"{}\"",
+                        nome,
+                        caminho.display(),
+                        nome
+                    );
+                } else {
+                    println!("Biblioteca baixada de \"{}\". Utilização: importar \"{}\"", nome, nome);
+                }
+                0
+            }
+            Err(falha) => {
+                eprintln!("{}", falha.texto());
+                1
+            }
+        };
+    }
+    if biblioteca_oficial(&nome).is_some() {
+        match instalar_biblioteca_oficial(pasta_usuario_um().as_deref(), &nome) {
+            Some(caminho) => println!(
+                "Biblioteca oficial \"{}\" instalada e reconhecida em {}. Utilização no programa: importar \"{}\"",
+                norm(&nome),
+                caminho.display(),
+                norm(&nome)
+            ),
+            None => println!(
+                "Biblioteca oficial \"{}\" reconhecida (embutida no executável). Utilização no programa: importar \"{}\"",
+                norm(&nome),
+                norm(&nome)
+            ),
+        }
+        return 0;
+    }
+    let pasta_base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if let Some(caminho) = encontrar_biblioteca(&nome, &pasta_base) {
+        println!(
+            "Biblioteca \"{}\" localizada em {}. Utilização: importar \"{}\"",
+            nome,
+            caminho.display(),
+            nome
+        );
+        return 0;
+    }
+    eprintln!(
+        "Erro: biblioteca não localizada: \"{}\".\nOrientação: bibliotecas oficiais sao {} (um importar \"discord\"); biblioteca própria fica em bibliotecas/{}.um ou em ~/.um/bibliotecas; da internet: um importar \"https://exemplo.com/{}.um\". Veja: um bibliotecas",
+        nome,
+        nomes_bibliotecas_oficiais(),
+        nome,
+        nome
+    );
+    1
+}
+
+/// um bibliotecas: lista bibliotecas oficiais e instaladas e as extensoes.
+fn bibliotecas_cli() -> i32 {
+    println!("Bibliotecas oficiais (importar \"nome\"):");
+    for (nome, _) in BIBLIOTECAS_OFICIAIS {
+        println!("  {} — embutida no executável; instala em ~/.um/bibliotecas", nome);
+    }
+    println!("Extensões oficiais (importar + \"nome\"):");
+    println!("  estilo — páginas gráficas com HTML e CSS misturados na UM");
+    println!("  servidor — localhost e servidores locais (alias: localhost)");
+    if let Some(pasta_usuario) = pasta_usuario_um() {
+        let pasta_libs = pasta_usuario.join("bibliotecas");
+        let instaladas = listar_um(&pasta_libs);
+        if !instaladas.is_empty() {
+            println!("Bibliotecas instaladas em {}:", pasta_libs.display());
+            for nome in instaladas {
+                println!("  {}", nome);
+            }
+        }
+        let baixadas = listar_um(&pasta_libs.join("baixadas"));
+        if !baixadas.is_empty() {
+            println!("Bibliotecas baixadas da internet (cache):");
+            for nome in baixadas {
+                println!("  {}", nome);
+            }
+        }
+        let pasta_exts = pasta_usuario.join("extensoes");
+        let extensoes = listar_um(&pasta_exts);
+        if !extensoes.is_empty() {
+            println!("Extensoes proprias instaladas em {}:", pasta_exts.display());
+            for nome in extensoes {
+                println!("  {}", nome);
+            }
+        }
+    }
+    println!("Biblioteca própria: bibliotecas/nome.um ao lado do programa ou em ~/.um/bibliotecas.");
+    println!("Extensão própria: extensoes/nome.um ao lado do programa ou em ~/.um/extensoes.");
+    println!("Biblioteca da internet: importar \"https://exemplo.com/minha-lib.um\" (cache em ~/.um/bibliotecas/baixadas).");
+    0
+}
+
+fn listar_um(pasta: &Path) -> Vec<String> {
+    let mut nomes: Vec<String> = std::fs::read_dir(pasta)
+        .map(|entradas| {
+            entradas
+                .filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let nome = e.file_name().to_string_lossy().to_string();
+                    nome.strip_suffix(".um").map(|n| n.to_string())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    nomes.sort();
+    nomes
+}
+
 
 fn novo_programa(nome: &str) -> i32 {
     let arquivo = if nome.ends_with(".um") {
@@ -4216,6 +6069,239 @@ mod testes {
              mostrar ((\"the show si\"))",
         );
         assert_eq!(saida, vec!["7", "8", "9", "the show si"]);
+    }
+
+
+    fn pasta_temporaria(nome: &str) -> PathBuf {
+        let pasta = std::env::temp_dir().join(format!(
+            "um-teste-{}-{}",
+            nome,
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        pasta
+    }
+
+    fn rodar_em(fonte: &str, pasta_base: &Path, pasta_usuario: &Path) -> Vec<String> {
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        interpretador.pasta_base = pasta_base.to_path_buf();
+        interpretador.pasta_usuario = Some(pasta_usuario.to_path_buf());
+        interpretador
+            .executar_fonte(fonte)
+            .unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        interpretador.saida
+    }
+
+    fn erro_de(fonte: &str) -> String {
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        match interpretador.executar_fonte(fonte) {
+            Ok(()) => panic!("era para dar erro"),
+            Err(falha) => falha.texto(),
+        }
+    }
+
+    #[test]
+    fn importar_biblioteca_oficial_embutida_instala_e_reconhece() {
+        // Pasta base vazia e pasta de usuario vazia: a oficial vem embutida,
+        // e instalada em <usuario>/bibliotecas e importar duas vezes nao
+        // recarrega.
+        let base = pasta_temporaria("importar-oficial-base");
+        let usuario = pasta_temporaria("importar-oficial-usuario");
+        // A busca local tambem olha ./bibliotecas (pasta atual dos testes,
+        // que e a raiz do repo); por isso a prova da instalacao usa a
+        // funcao de instalacao diretamente, e a prova completa sem pasta
+        // bibliotecas/ esta no teste de integracao com o binario solto.
+        let caminho = instalar_biblioteca_oficial(Some(&usuario), "discord")
+            .expect("deveria instalar a biblioteca oficial");
+        assert!(caminho.is_file());
+        assert!(std::fs::read_to_string(&caminho)
+            .unwrap()
+            .contains("magia discord_enviar"));
+        let saida = rodar_em(
+            "importar \"discord\"\nimportar \"discord\"\nusar \"banco\"\nmostrar (\"ok\")",
+            &base,
+            &usuario,
+        );
+        assert_eq!(saida, vec!["ok"]);
+    }
+
+    #[test]
+    fn importar_biblioteca_inexistente_lista_categorias() {
+        let erro = erro_de("importar \"nao-existe-mesmo\"");
+        assert!(erro.contains("discord"), "{}", erro);
+        assert!(erro.contains("categorias de importação"), "{}", erro);
+        assert!(erro.contains("importar + \"estilo\""), "{}", erro);
+    }
+
+    #[test]
+    fn importar_url_usa_cache_sem_rede() {
+        // Cache pre-semeado: nenhuma rede e acessada.
+        let base = pasta_temporaria("importar-url-base");
+        let usuario = pasta_temporaria("importar-url-usuario");
+        let url = "https://exemplo.com/minha-lib.um";
+        let cache = usuario
+            .join("bibliotecas")
+            .join("baixadas")
+            .join(nome_cache_url(url));
+        std::fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cache,
+            "magia saudacao_da_url()\n  devolver (\"oi da url\")\nfim\n",
+        )
+        .unwrap();
+        let saida = rodar_em(
+            &format!(
+                "importar \"{}\"\nimportar \"{}\"\nmostrar (saudacao_da_url())",
+                url, url
+            ),
+            &base,
+            &usuario,
+        );
+        assert_eq!(saida, vec!["oi da url"]);
+    }
+
+    #[test]
+    fn extensao_estilo_gera_html_com_imagem_cor_e_escape() {
+        let base = pasta_temporaria("estilo-base");
+        let usuario = pasta_temporaria("estilo-usuario");
+        let saida = rodar_em(
+            "importar + \"estilo\"\n\
+             a \"pagina\" eh igual a (pagina_nova(\"Minha <pagina>\"))\n\
+             pagina_cor(pagina, \"fundo\", \"rosa_claro\")\n\
+             pagina_cor(pagina, \"texto\", \"#5b2140\")\n\
+             a \"titulo\" eh igual a (elemento(\"titulo\", \"Oi!\"))\n\
+             estilo(titulo, \"cor\", \"rosa_choque\")\n\
+             estilo(titulo, \"tamanho\", \"42px\")\n\
+             estilo(titulo, \"alinhamento\", \"centro\")\n\
+             estilo(titulo, \"letter-spacing\", \"1px\")\n\
+             pagina_adicionar(pagina, titulo)\n\
+             a \"foto\" eh igual a (imagem(\"foto.png\", \"descrição da foto\"))\n\
+             estilo(foto, \"largura\", \"240px\")\n\
+             estilo(foto, \"cantos\", \"24px\")\n\
+             pagina_adicionar(pagina, foto)\n\
+             a \"caixa\" eh igual a (elemento(\"caixa\"))\n\
+             estilo(caixa, \"fundo\", \"branco\")\n\
+             estilo(caixa, \"preenchimento\", \"16px\")\n\
+             adicionar_elemento(caixa, elemento(\"texto\", \"Dentro <script>\"))\n\
+             pagina_adicionar(pagina, caixa)\n\
+             pagina_salvar(pagina, \"minha-pagina.html\")\n\
+             mostrar (cor(\"rosa\"))\n\
+             mostrar (pagina_html(pagina))",
+            &base,
+            &usuario,
+        );
+        assert_eq!(saida[0], "#ff8fab");
+        let html = &saida[1];
+        assert!(html.contains("<!DOCTYPE html>"), "{}", html);
+        assert!(html.contains("lang=\"pt-BR\""), "{}", html);
+        assert!(html.contains("<title>Minha &lt;pagina&gt;</title>"), "{}", html);
+        assert!(html.contains("<style>"), "{}", html);
+        assert!(html.contains("background-color: #ffd6e0"), "{}", html);
+        assert!(html.contains("color: #ff2e88"), "{}", html);
+        assert!(html.contains("font-size: 42px"), "{}", html);
+        assert!(html.contains("text-align: center"), "{}", html);
+        assert!(html.contains("letter-spacing: 1px"), "{}", html);
+        assert!(
+            html.contains("<img class=\"um-elemento-2\" src=\"foto.png\" alt=\"descrição da foto\">"),
+            "{}",
+            html
+        );
+        assert!(html.contains("border-radius: 24px"), "{}", html);
+        assert!(html.contains("Dentro &lt;script&gt;"), "{}", html);
+        assert!(!html.contains("Dentro <script>"), "{}", html);
+        // O arquivo salvo e um unico .html com o CSS embutido.
+        let salvo = std::fs::read_to_string(base.join("minha-pagina.html")).unwrap();
+        assert_eq!(&salvo, html);
+    }
+
+    #[test]
+    fn magia_de_extensao_sem_importar_da_erro_com_dica() {
+        let erro = erro_de("mostrar (pagina_nova(\"x\"))");
+        assert!(erro.contains("importar + \"estilo\""), "{}", erro);
+        let erro = erro_de("servidor_ligar(8080, \"oi\")");
+        assert!(erro.contains("importar + \"servidor\""), "{}", erro);
+    }
+
+    #[test]
+    fn imagem_recusa_javascript_e_aceita_data_image() {
+        let erro = erro_de(
+            "importar + \"estilo\"\na \"x\" eh igual a (imagem(\"javascript:alert(1)\", \"x\"))",
+        );
+        assert!(erro.contains("não permitido"), "{}", erro);
+        let saida = rodar(
+            "importar + \"estilo\"\n\
+             a \"pagina\" eh igual a (pagina_nova(\"Foto\"))\n\
+             pagina_adicionar(pagina, imagem(\"data:image/png;base64,iVBORw0KGgo=\", \"foto embutida\"))\n\
+             mostrar (pagina_html(pagina))",
+        );
+        assert!(saida[0].contains("data:image/png;base64,"), "{}", saida[0]);
+    }
+
+    #[test]
+    fn importar_extensao_propria_de_arquivo_um() {
+        let base = pasta_temporaria("extensao-propria-base");
+        let usuario = pasta_temporaria("extensao-propria-usuario");
+        std::fs::create_dir_all(base.join("extensoes")).unwrap();
+        std::fs::write(
+            base.join("extensoes").join("saudacao.um"),
+            "magia saudar()\n  devolver (\"oi da extensao\")\nfim\n",
+        )
+        .unwrap();
+        let saida = rodar_em(
+            "importar + \"saudacao\"\nimportar + \"saudacao\"\nmostrar (saudar())",
+            &base,
+            &usuario,
+        );
+        assert_eq!(saida, vec!["oi da extensao"]);
+        let erro = erro_de("importar + \"nao-existe-mesmo\"");
+        assert!(erro.contains("importar + \"estilo\""), "{}", erro);
+        assert!(erro.contains("extensoes/nao-existe-mesmo.um"), "{}", erro);
+    }
+
+    #[test]
+    fn importadores_em_ingles_e_espanhol() {
+        // English: import + "style", import + "server" (apelido localhost).
+        let saida = rodar(
+            "import + \"style\"\n\
+             the \"page\" is equal to (new_page(\"My page\"))\n\
+             page_color(page, \"fundo\", \"rosa_claro\")\n\
+             the \"title\" is equal to (element(\"titulo\", \"Hello!\"))\n\
+             style(title, \"cor\", \"rosa_choque\")\n\
+             page_add(page, title)\n\
+             show (page_html(page))\n\
+             show (color(\"rosa\"))",
+        );
+        assert!(saida[0].contains("<h1"), "{}", saida[0]);
+        assert!(saida[0].contains("color: #ff2e88"), "{}", saida[0]);
+        assert_eq!(saida[1], "#ff8fab");
+        // Espanol: importar + "estilo", importar + "servidor".
+        let saida = rodar(
+            "importar + \"estilo\"\n\
+             la \"pagina\" es igual a (pagina_nueva(\"Mi pagina\"))\n\
+             pagina_color(pagina, \"fondo\", \"rosa_claro\")\n\
+             la \"foto\" es igual a (imagen(\"foto.png\", \"descripcion\"))\n\
+             estilo(foto, \"ancho\", \"240px\")\n\
+             pagina_agregar(pagina, foto)\n\
+             mostrar (pagina_html(pagina))",
+        );
+        assert!(saida[0].contains("width: 240px"), "{}", saida[0]);
+        // As formas de importacao das tres linguas sao reconhecidas na
+        // verificacao, sem rede nem token.
+        for fonte in [
+            "importar \"discord\"\nimportar + \"estilo\"\nimportar + \"servidor\"",
+            "import \"discord\"\nimport + \"style\"\nimport + \"server\"",
+            "importar \"discord\"\nimportar + \"estilo\"\nimportar + \"servidor\"",
+            "usar \"discord\"\nuse \"telegram\"",
+            "importar \"https://exemplo.com/minha-lib.um\"",
+            "importar + \"localhost\"",
+        ] {
+            let pasta = pasta_temporaria("verificar-importadores");
+            verificar_fonte(fonte, &pasta, &mut HashSet::new())
+                .unwrap_or_else(|e| panic!("verificacao falhou para {:?}: {}", fonte, e));
+        }
     }
 
 }

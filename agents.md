@@ -75,6 +75,29 @@ da University M+ (UM).
 - As bibliotecas da linguagem encontram-se em `bibliotecas/*.um` e devem
   ser escritas na própria UM sempre que possível. Toda biblioteca nova
   requer exemplo e registro no `dicionary.md`.
+- **Importadores por categorias.** Biblioteca importa de forma normal
+  (`importar "discord"`; `usar`/`use` são formas antigas equivalentes),
+  resolvida nesta ordem: arquivo local, biblioteca oficial embutida no
+  executável (via `include_str!` de `bibliotecas/*.um`, instalada e
+  reconhecida em `~/.um/bibliotecas` ou `$UM_HOME/bibliotecas`, com
+  carregamento da fonte embutida se a gravação não for possível) e
+  biblioteca da internet por URL, baixada com o `curl` do sistema somente
+  do endereço exatamente escrito no programa e guardada em cache em
+  `~/.um/bibliotecas/baixadas/`. Extensão importa com o sinal de mais
+  (`importar + "estilo"`, `importar + "servidor"`); as oficiais são
+  nativas do núcleo e suas magias só destravam depois do import, com erro
+  em português e orientação exata quando chamadas sem importar. Extensão
+  própria é `extensoes/<nome>.um` escrita em UM. Importar duas vezes não
+  recarrega. `um verificar` reconhece as duas formas sem executar e sem
+  exigir rede nem token para biblioteca oficial, biblioteca de URL ou
+  extensão oficial.
+- A extensão oficial `estilo` mistura HTML e CSS na UM e gera um único
+  `.html` com CSS embutido; texto e atributos são sempre escapados e
+  endereços perigosos (`javascript:` e afins) são recusados. A extensão
+  oficial `servidor` escuta somente em `127.0.0.1` (localhost) por
+  padrão; a exposição na rede local (`0.0.0.0`) é explícita e documentada
+  com o cuidado correspondente, e `servidor_arquivos` nunca serve
+  arquivos fora da pasta informada.
 - Os exemplos encontram-se em `exemplos/*.um`. Exemplos executáveis devem
   ser testados por execução. Exemplos que requerem credenciais, como o do
   Discord, devem ser verificados com `um verificar`, sem uso de
@@ -133,6 +156,8 @@ A execução de `exemplos/fofura.um` deve produzir `1000`.
   padrão do Rust não oferece TLS. Essa limitação é documentada e o
   interpretador deve informá-la com clareza quando o `curl` estiver
   ausente.
+- O servidor local bloqueia o programa até Ctrl+C ou até o número de
+  visitas informado; é esse limite que permite testes e usos curtos.
 - A integração com o Discord utiliza atualmente somente a API REST
   (envio, leitura e exclusão de mensagens). O suporte em tempo real por
   gateway/WebSocket pertence ao roteiro de desenvolvimento e não deve ser

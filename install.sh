@@ -16,13 +16,13 @@ set -e
 
 cd "$(dirname "$0")"
 
-VERSAO="0.3.0"
+VERSAO="0.4.0"
 BASE_RELEASE="https://github.com/chaeeeeeeerim/UM/releases/download/v$VERSAO"
 
-# Assinaturas SHA-256 dos executáveis da release v0.3.0.
+# Assinaturas SHA-256 dos executáveis da release v0.4.0.
 # Se o arquivo obtido for diferente do esperado, a instalação é interrompida.
-SHA_TERMUX_AARCH64="346603053110a47832c243fc7f3e97c651f031c130a01e7d05366daa5e5644c4"
-SHA_LINUX_X86_64="171bb685b9141305dd6bb730a543bf4927771d70e4d606d8df9deb0ddc205cbd"
+SHA_TERMUX_AARCH64="ecd33e705467d3f7baf7a11ee049eb1d1179dac0f1b5e5256f94ee132c7da0e0"
+SHA_LINUX_X86_64="949f6dbabdf8d822d965f6863198787854c1675514293579a01513bd9960af96"
 
 # --- onde instalar -------------------------------------------------------
 EH_TERMUX=""
@@ -40,6 +40,7 @@ fi
 
 PASTA_BIN="$PREFIXO/bin"
 PASTA_LIBS="$PREFIXO/share/um/bibliotecas"
+PASTA_EXTS="$PREFIXO/share/um/extensoes"
 
 COMPILAR=""
 for arg in "$@"; do
@@ -96,10 +97,13 @@ instala_compilando() {
   fi
   echo "Compilando a partir do código-fonte. O processo pode levar algum tempo..."
   cargo build --release
-  mkdir -p "$PASTA_BIN" "$PASTA_LIBS"
+  mkdir -p "$PASTA_BIN" "$PASTA_LIBS" "$PASTA_EXTS"
   cp target/release/um "$PASTA_BIN/um"
   chmod +x "$PASTA_BIN/um"
   cp bibliotecas/*.um "$PASTA_LIBS/"
+  # Extensões próprias em arquivo (extensoes/*.um), se existirem; as
+  # oficiais estilo e servidor são nativas do executável.
+  if [ -d extensoes ]; then cp extensoes/*.um "$PASTA_EXTS/" 2>/dev/null || true; fi
 }
 
 # --- caminho 1: baixar o programa já pronto (leve, sem Rust) ---------------
@@ -151,10 +155,11 @@ instala_baixando() {
   fi
   echo "Assinatura SHA-256 verificada."
 
-  mkdir -p "$PASTA_BIN" "$PASTA_LIBS"
+  mkdir -p "$PASTA_BIN" "$PASTA_LIBS" "$PASTA_EXTS"
   cp "$TMP_BIN" "$PASTA_BIN/um"
   chmod +x "$PASTA_BIN/um"
   cp bibliotecas/*.um "$PASTA_LIBS/"
+  if [ -d extensoes ]; then cp extensoes/*.um "$PASTA_EXTS/" 2>/dev/null || true; fi
 
   # Verifica se o executável funciona neste aparelho.
   if ! "$PASTA_BIN/um" --versao >/dev/null 2>&1; then
@@ -189,6 +194,7 @@ echo ""
 echo "University M+ instalada com sucesso."
 echo "  comando:     $PASTA_BIN/um"
 echo "  bibliotecas: $PASTA_LIBS"
+echo "  extensões:   $PASTA_EXTS"
 echo ""
 
 case ":$PATH:" in

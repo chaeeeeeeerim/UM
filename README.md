@@ -70,6 +70,9 @@ Após a instalação, o comando `um` pode ser utilizado em qualquer diretório:
 um                      # terminal interativo
 um rodar programa.um    # executa um programa
 um novo meu-jogo        # cria um programa inicial denominado meu-jogo.um
+um importar "discord"   # instala e reconhece uma biblioteca oficial
+um importar + "estilo"  # confirma uma extensão oficial
+um bibliotecas          # lista bibliotecas e extensões disponíveis
 um --ajuda              # apresenta a ajuda
 ```
 
@@ -84,8 +87,9 @@ um rodar exemplos/fofura.um
 
 O instalador obtém o executável pronto para a arquitetura detectada
 (x86_64 ou aarch64, menos de 1 MB, com verificação de assinatura SHA-256),
-instala o comando `um` em `~/.local/bin` e as bibliotecas em
-`~/.local/share/um/bibliotecas`. O Rust não é necessário. Para compilar a
+instala o comando `um` em `~/.local/bin`, as bibliotecas em
+`~/.local/share/um/bibliotecas` e a pasta de extensões em
+`~/.local/share/um/extensoes`. O Rust não é necessário. Para compilar a
 partir do código-fonte, utilize `bash install.sh --compilar` com o Rust
 instalado. Se o download não for concluído, o instalador informa o ocorrido
 e tenta o procedimento de compilação.
@@ -132,6 +136,8 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 | `jogo-do-numero.um` | Jogo de adivinhação de número |
 | `discord.um` | Envio de mensagem ao Discord; requer um bot próprio |
 | `multilingue.um` | O mesmo programa em português, inglês e espanhol |
+| `pagina-estilo.um` | Página gráfica com a extensão estilo; gera um único HTML com CSS embutido |
+| `servidor-local.um` | Página da extensão estilo servida no localhost pela extensão servidor |
 
 ## Funcionalidades disponíveis
 
@@ -148,14 +154,42 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
   `perguntar`.
 - Utilidades incorporadas para texto, matemática, sorteio, data e hora,
   arquivos, JSON e variáveis de ambiente.
-- Bibliotecas carregadas com `usar "nome"`: `discord`, `telegram` e
-  `banco` (persistência em arquivo JSON), além de bibliotecas definidas
-  pela pessoa usuária.
+- Importadores por categorias: biblioteca importa de forma normal
+  (`importar "discord"`; forma antiga `usar "discord"`), a partir de
+  arquivo local, de biblioteca oficial embutida no executável (`discord`,
+  `telegram` e `banco`, instaladas e reconhecidas automaticamente em
+  `~/.um/bibliotecas`) ou da internet
+  (`importar "https://exemplo.com/minha-lib.um"`, com cache local).
+- Extensões importadas com o sinal de mais (`importar + "nome"`), cujas
+  magias só ficam disponíveis depois do import. As oficiais são `estilo`
+  (HTML e CSS misturados na UM: imagens, cores e páginas gráficas em um
+  único programa `.um`, gerando um único `.html` com CSS embutido) e
+  `servidor` (servidor HTTP local em localhost, rotas, página do estilo,
+  arquivos estáticos e cliente `servidor_buscar`), além de extensões
+  próprias em `extensoes/<nome>.um`.
 - Terminal interativo com memória, verificação sintática com
   `um verificar` e mensagens de erro em português, com indicação de linha
   e orientação de correção.
 - Núcleo implementado em Rust, sem dependências externas, com executáveis
   prontos para Termux/aarch64 e Linux/x86_64.
+
+### Importadores, estilo e servidor local
+
+Biblioteca importa normal e extensão importa com o sinal de mais:
+
+```um
+importar "discord"
+importar + "estilo"
+importar + "servidor"
+```
+
+Com a extensão `estilo`, um único programa monta a página gráfica e gera
+um único HTML com o CSS embutido, sem arquivos `.css` e `.html` separados
+(`um rodar exemplos/pagina-estilo.um`). Com a extensão `servidor`, o
+programa liga um servidor HTTP local em `http://localhost:8080/`, somente
+no próprio aparelho por padrão, até Ctrl+C ou até o número de visitas
+informado (`um rodar exemplos/servidor-local.um`). A lista completa de
+bibliotecas e extensões é apresentada por `um bibliotecas`.
 
 ### Internet e Discord
 
@@ -173,7 +207,7 @@ nunca deve ser registrado no código-fonte.
 ## Desenvolvimento futuro
 
 - Suporte ao Discord em tempo real, por meio do gateway (WebSocket).
-- Bibliotecas adicionais, como correio eletrônico, planilhas e imagens.
+- Bibliotecas e extensões adicionais, como correio eletrônico e planilhas.
 - Mecanismo de empacotamento de programas `.um` para distribuição.
 - Editor com realce de sintaxe para a linguagem.
 
@@ -202,4 +236,3 @@ Este projeto é distribuído sob a licença MIT. Consulte o arquivo
 ---
 
 University M+ (UM)
-

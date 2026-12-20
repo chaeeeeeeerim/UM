@@ -9,7 +9,7 @@
 -- Para verificar a sintaxe sem enviar mensagens:
 --   um verificar exemplos/discord.um
 
-usar "discord"
+importar "discord"
 
 a "canal" eh igual a ("123456789012345678")
 discord_enviar(canal, "Oi! Essa mensagem foi mandada por um programa em University M+ (UM)")

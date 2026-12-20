@@ -1,7 +1,7 @@
 -- Biblioteca Telegram da University M+ (UM) (UM)
 --
 -- Utilização:
---   usar "telegram"
+--   importar "telegram"
 --   telegram_enviar("123456789", "Oi, mundo!")
 --
 -- O primeiro número é o identificador da conversa. Para identificá-lo,
