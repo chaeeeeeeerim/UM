@@ -201,4 +201,5 @@ Este projeto é distribuído sob a licença MIT. Consulte o arquivo
 
 ---
 
-University M+ (UM), criada por Andrew, com apoio de Kaname.
+University M+ (UM)
+
