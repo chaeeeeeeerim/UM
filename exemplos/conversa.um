@@ -1,0 +1,10 @@
+-- Conversando com o programa: ele pergunta e voce responde.
+
+a "nome" eh igual a (perguntar("Qual eh o seu nome?"))
+mostrar ("Oi, " + nome + "! Que bom te ver aqui. 🩷")
+a "resposta" eh igual a (perguntar("Voce gosta de programar? (sim/nao)"))
+se (resposta eh igual a ("sim")) então
+  mostrar ("Eu sabia! A gente vai se dar bem.")
+senão
+  mostrar ("Tudo bem, a UM eh facil. Tenta mais um pouquinho comigo?")
+fim

@@ -1,0 +1,10 @@
+-- O primeiro programa da Universal Magical, escrito pelo Andrew. 🩷
+-- A fofura comeca valendo 5, entra na chaerin, muda pra 1000,
+-- e a chaerin enxerga o valor novo, porque adicionar LIGA a caixinha
+-- dentro da fichinha (nao faz copia). A resposta eh 1000.
+
+a "fofura" eh igual a (5)
+a "chaerin" existe
+adicionar a "fofura" a "chaerin"
+mudar "fofura" a "1000"
+-- mostrar (fofura) - de (chaerin)

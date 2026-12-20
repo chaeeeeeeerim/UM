@@ -1,0 +1,64 @@
+-- Biblioteca Discord da Universal Magical 🩷
+--
+-- Como usar:
+--   usar "discord"
+--   discord_enviar("123456789", "Oi, mundo!")
+--   a "mensagens" eh igual a (discord_ler("123456789", 5))
+--
+-- O numero entre aspas eh o ID do canal (no Discord: Configuracoes >
+-- Avancado > Modo desenvolvedor, depois botao direito no canal >
+-- Copiar ID do canal).
+--
+-- O token do bot NUNCA vai escrito no programa. Ele fica numa variavel
+-- de ambiente chamada DISCORD_TOKEN:
+--   Termux/Linux:  export DISCORD_TOKEN="seu-token-aqui"
+--   Windows:       $env:DISCORD_TOKEN="seu-token-aqui"
+--
+-- O que funciona hoje: enviar mensagem, ler as ultimas mensagens de um
+-- canal e apagar uma mensagem, tudo pela API REST do Discord.
+-- O que ainda NAO funciona: ficar online ouvindo eventos em tempo real
+-- (gateway/websocket) e responder na hora que alguem fala. Isso esta
+-- no roteiro (roadmap) do README.
+
+magia discord_token()
+  a "token" eh igual a (ambiente("DISCORD_TOKEN"))
+  se (token eh igual a nada) então
+    dar erro ("Falta o token do Discord. Coloca ele na variavel de ambiente DISCORD_TOKEN (nunca escreve o token no programa!).")
+  fim
+  devolver (token)
+fim
+
+magia discord_cabecalhos()
+  devolver ({"Authorization": "Bot " + discord_token(), "Content-Type": "application/json"})
+fim
+
+magia discord_conferir("resposta")
+  se ((status) - de (resposta) maior ou igual a 400) então
+    dar erro ("O Discord respondeu " + texto((status) - de (resposta)) + ": " + (corpo) - de (resposta))
+  fim
+  devolver (sim)
+fim
+
+-- Manda uma mensagem pra um canal. Devolve a mensagem criada (um mapa).
+magia discord_enviar("canal", "mensagem")
+  a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages")
+  a "resposta" eh igual a (internet_requisicao("POST", endereco, {"content": mensagem}, discord_cabecalhos()))
+  discord_conferir(resposta)
+  devolver (virar_mapa((corpo) - de (resposta)))
+fim
+
+-- Le as ultimas mensagens de um canal. Devolve uma lista de mapas.
+magia discord_ler("canal", "quantidade")
+  a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages?limit=" + texto(quantidade))
+  a "resposta" eh igual a (internet_requisicao("GET", endereco, nada, discord_cabecalhos()))
+  discord_conferir(resposta)
+  devolver (virar_mapa((corpo) - de (resposta)))
+fim
+
+-- Apaga uma mensagem de um canal.
+magia discord_apagar("canal", "mensagem_id")
+  a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages/" + texto(mensagem_id))
+  a "resposta" eh igual a (internet_requisicao("DELETE", endereco, nada, discord_cabecalhos()))
+  discord_conferir(resposta)
+  devolver (sim)
+fim

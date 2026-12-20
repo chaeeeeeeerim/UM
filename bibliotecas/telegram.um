@@ -1,0 +1,47 @@
+-- Biblioteca Telegram da Universal Magical 🩷
+--
+-- Como usar:
+--   usar "telegram"
+--   telegram_enviar("123456789", "Oi, mundo!")
+--
+-- O primeiro numero eh o ID da conversa (chat). Pra descobrir o seu,
+-- manda uma mensagem pro seu bot e usa telegram_ler() pra ver as
+-- conversas que chegaram.
+--
+-- O token do bot NUNCA vai escrito no programa. Ele fica numa variavel
+-- de ambiente chamada TELEGRAM_TOKEN:
+--   Termux/Linux:  export TELEGRAM_TOKEN="seu-token-aqui"
+--   Windows:       $env:TELEGRAM_TOKEN="seu-token-aqui"
+-- (O token vem do @BotFather, quando voce cria o bot.)
+
+magia telegram_token()
+  a "token" eh igual a (ambiente("TELEGRAM_TOKEN"))
+  se (token eh igual a nada) então
+    dar erro ("Falta o token do Telegram. Coloca ele na variavel de ambiente TELEGRAM_TOKEN (nunca escreve o token no programa!).")
+  fim
+  devolver (token)
+fim
+
+magia telegram_conferir("resposta")
+  se ((status) - de (resposta) maior ou igual a 400) então
+    dar erro ("O Telegram respondeu " + texto((status) - de (resposta)) + ": " + (corpo) - de (resposta))
+  fim
+  devolver (sim)
+fim
+
+-- Manda uma mensagem pra uma conversa.
+magia telegram_enviar("conversa", "mensagem")
+  a "endereco" eh igual a ("https://api.telegram.org/bot" + telegram_token() + "/sendMessage")
+  a "cabecalhos" eh igual a ({"Content-Type": "application/json"})
+  a "resposta" eh igual a (internet_requisicao("POST", endereco, {"chat_id": conversa, "text": mensagem}, cabecalhos))
+  telegram_conferir(resposta)
+  devolver (virar_mapa((corpo) - de (resposta)))
+fim
+
+-- Le as ultimas conversas que chegaram pro bot.
+magia telegram_ler()
+  a "endereco" eh igual a ("https://api.telegram.org/bot" + telegram_token() + "/getUpdates")
+  a "resposta" eh igual a (internet_requisicao("GET", endereco, nada, {}))
+  telegram_conferir(resposta)
+  devolver (virar_mapa((corpo) - de (resposta)))
+fim

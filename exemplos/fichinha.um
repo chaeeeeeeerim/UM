@@ -1,0 +1,12 @@
+-- Fichinhas guardam varias caixinhas ligadas dentro delas.
+
+a "nome" eh igual a ("chaerin")
+a "fofura" eh igual a (1000)
+a "legal" existe
+adicionar a "nome" a "legal"
+adicionar a "fofura" a "legal"
+mostrar (legal)
+mostrar ((nome) - de (legal))
+mudar "fofura" para (2000)
+mostrar ("A fofura subiu pra " + texto((fofura) - de (legal)))
+mostrar (chaves(legal))

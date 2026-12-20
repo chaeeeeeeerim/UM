@@ -1,0 +1,55 @@
+-- Biblioteca banco de dados da Universal Magical 🩷
+--
+-- Um banco de dados simples de verdade: um arquivo JSON no seu aparelho.
+-- Serve pra guardar pontos de um jogo, configuracoes, uma lista de
+-- pessoas, o que voce quiser — e continua la quando o programa fecha.
+--
+-- Como usar:
+--   usar "banco"
+--   banco_guardar("meu-banco.json", "pontos", 1000)
+--   o resultado de banco_pegar("meu-banco.json", "pontos") eh 1000
+--
+-- Tambem da pra carregar tudo de uma vez, mexer e salvar:
+--   a "dados" eh igual a (banco_carregar("meu-banco.json"))
+--   colocar_no_mapa(dados, "nome", "Andrew")
+--   banco_salvar("meu-banco.json", dados)
+
+-- Carrega o banco inteiro. Se o arquivo nao existe, devolve um mapa vazio.
+magia banco_carregar("arquivo")
+  se (nao arquivo_existe(arquivo)) então
+    devolver ({})
+  fim
+  a "conteudo" eh igual a (ler_arquivo(arquivo))
+  se (aparar(conteudo) eh igual a ("")) então
+    devolver ({})
+  fim
+  devolver (virar_mapa(conteudo))
+fim
+
+-- Salva o banco inteiro no arquivo.
+magia banco_salvar("arquivo", "dados")
+  escrever_arquivo(arquivo, virar_json(dados))
+  devolver (sim)
+fim
+
+-- Guarda uma coisa no banco, com um nome (chave).
+magia banco_guardar("arquivo", "chave", "valor")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  colocar_no_mapa(dados, chave, valor)
+  banco_salvar(arquivo, dados)
+  devolver (valor)
+fim
+
+-- Pega uma coisa do banco pelo nome. Se nao tem, devolve nada.
+magia banco_pegar("arquivo", "chave")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  devolver (dados[chave])
+fim
+
+-- Apaga uma coisa do banco pelo nome.
+magia banco_apagar("arquivo", "chave")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  tirar_do_mapa(dados, chave)
+  banco_salvar(arquivo, dados)
+  devolver (sim)
+fim

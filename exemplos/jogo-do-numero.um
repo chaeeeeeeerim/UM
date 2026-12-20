@@ -1,0 +1,18 @@
+-- Um joguinho: adivinhe o numero sorteado de 1 a 10.
+
+a "secreto" eh igual a (sortear(1, 10))
+a "tentativas" eh igual a (0)
+a "acertou" eh igual a (nao)
+mostrar ("Pensei num numero de 1 a 10. Tenta adivinhar!")
+enquanto (nao acertou)
+  a "palpite" eh igual a (numero(perguntar("Seu palpite:")))
+  mudar "tentativas" para (tentativas + 1)
+  se (palpite eh igual a secreto) então
+    mudar "acertou" para (sim)
+  senão se (palpite menor que secreto) então
+    mostrar ("Maior...")
+  senão
+    mostrar ("Menor...")
+  fim
+fim
+mostrar ("Acertou em " + texto(tentativas) + " tentativa(s)! 🎉")

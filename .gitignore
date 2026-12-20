@@ -1,0 +1,5 @@
+/target
+Cargo.lock
+exemplo-banco.json
+*.json.bak
+.DS_Store

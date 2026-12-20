@@ -1,0 +1,14 @@
+[package]
+name = "universal-magical"
+version = "0.1.0"
+edition = "2021"
+description = "Universal Magical (.um) — uma linguagem simples, poderosa e universal, tipo uma conversa com o programa"
+license = "MIT"
+
+[[bin]]
+name = "um"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+strip = true

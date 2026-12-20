@@ -1,0 +1,17 @@
+-- Magias sao receitas: voce ensina uma vez e usa quantas vezes quiser.
+-- Uma magia pode chamar ela mesma (isso se chama recursao).
+
+magia fatorial("numero")
+  se (numero menor ou igual a 1) então
+    devolver (1)
+  fim
+  devolver (numero * fatorial(numero - 1))
+fim
+
+magia elogiar("nome")
+  devolver ("Voce eh incrivel, " + nome + "! ✨")
+fim
+
+mostrar (fatorial(5))
+mostrar (elogiar("Andrew"))
+mostrar (transformar([1, 2, 3], "fatorial"))

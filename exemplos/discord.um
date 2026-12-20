@@ -1,0 +1,21 @@
+-- Mandando mensagem no Discord com a UM.
+--
+-- Antes de rodar:
+--   1. Cria um bot em https://discord.com/developers/applications
+--   2. Coloca o token na variavel de ambiente (NUNCA no programa):
+--        export DISCORD_TOKEN="seu-token-aqui"
+--   3. Troca o numero abaixo pelo ID do seu canal.
+--
+-- Pra so conferir se esta escrito certo, sem mandar nada:
+--   um verificar exemplos/discord.um
+
+usar "discord"
+
+a "canal" eh igual a ("123456789012345678")
+discord_enviar(canal, "Oi! Essa mensagem foi mandada por um programa em Universal Magical (.um) 🩷")
+mostrar ("Mensagem mandada!")
+
+a "ultimas" eh igual a (discord_ler(canal, 3))
+para cada "mensagem" em "ultimas"
+  mostrar ((content) - de (mensagem))
+fim
