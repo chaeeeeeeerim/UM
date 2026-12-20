@@ -183,7 +183,7 @@ const exemplo = nome =>
     confere('manifesto de exemplo parseado',
       [manifesto.versao_um, manifesto.nucleo_minimo,
        manifesto.bibliotecas_oficiais.length, manifesto.unispeak.linguas.join(',')],
-      ['0.5.0', 5, 3, 'fr,de,it,nl']);
+      ['0.5.1', 5, 3, 'fr,de,it,nl']);
   }
   // conversor Python
   {
@@ -276,6 +276,113 @@ const exemplo = nome =>
       const { host, out } = hostBase({ unispeakBaixado: () => uniRepo });
       await criarUM(host).rodar(exemplo(nome));
       confere('exemplo do repo no app: ' + nome, out.slice(0, esperado.length), esperado);
+    }
+  }
+
+  // varios comandos numa linha so (bug do Andrew no terminal: colar o
+  // programa inteiro numa linha dava 'Nao entendi o fim da expressao')
+  {
+    const linha1 = 'a "fofura" eh igual a (5) a "chaerin" existe ' +
+      'adicionar a "fofura" a "chaerin" mudar "fofura" a "1000"';
+    const linha2 = linha1 + ' -- mostrar (fofura) - de (chaerin)';
+    { // REPL: executa os 4 comandos e a memoria fica
+      const { host, out } = hostBase();
+      const um = criarUM(host);
+      await um.repl(linha1);
+      await um.repl('mostrar (fofura)');
+      confere('uma linha so no REPL + memoria', out, ['1000']);
+    }
+    { // Editor (rodar): idem
+      const { host, out } = hostBase();
+      const um = criarUM(host);
+      await um.rodar(linha1);
+      await um.rodar('mostrar (fofura)');
+      confere('uma linha so no rodar + memoria', out, ['1000']);
+    }
+    for (const [nome, via] of [['REPL', 'repl'], ['rodar', 'rodar']]) {
+      const { host, out } = hostBase();
+      await criarUM(host)[via](linha2);
+      confere('uma linha so com -- mostrar (' + nome + ')', out, ['1000']);
+    }
+    const casos = [
+      ['ponto e virgula separa',
+        'mostrar (1); mostrar (2); mostrar (3)', ['1', '2', '3']],
+      ['textos com ; e -- intactos',
+        'mostrar ("a; b") mostrar ("-- mostrar")', ['a; b', '-- mostrar']],
+      ['menos de numero negativo', 'mostrar (10 - -2)', ['12']],
+      ['criar/mostrar/mudar/mostrar',
+        'a "x" eh igual a (5) mostrar (x + 1) mudar "x" a "9" mostrar (x)',
+        ['6', '9']],
+      ['se (sim) entao/senao/fim numa linha',
+        'se (sim) então mostrar (1) senão mostrar (2) fim', ['1']],
+      ['se (nao) entao/senao/fim numa linha',
+        'se (nao) então mostrar (1) senão mostrar (2) fim', ['2']],
+      ['se "chata" então "legal" fim continua',
+        'a "chata" existe a "legal" existe ' +
+        'se "chata" então "legal" fim mostrar (chata)', ['chata { }']],
+      ['magia numa linha',
+        'magia dobro(x) devolver (x * 2) fim mostrar (dobro(21))', ['42']],
+      ['magia com dois pontos numa linha',
+        'magia dobro(x): devolver (x * 2) fim mostrar (dobro(21))', ['42']],
+      ['repetir com dois pontos numa linha',
+        'repetir (3) vezes: mostrar ("oi") fim', ['oi', 'oi', 'oi']],
+      ['repetir sem dois pontos numa linha',
+        'repetir (3) vezes mostrar ("oi") fim', ['oi', 'oi', 'oi']],
+      ['enquanto (nao) numa linha',
+        'enquanto (nao) mostrar (1) fim mostrar (2)', ['2']],
+      ['tentar/pegar numa linha',
+        'tentar mostrar (1 / 0) pegar "erro" mostrar ("peguei") fim',
+        ['peguei']],
+      ['para cada numa linha',
+        'para cada "i" em [1, 2] mostrar (i) fim', ['1', '2']],
+      ['conversa: cria + mostra numa linha',
+        'cria uma caixinha chamada "brilho" com o valor 7 mostra o brilho',
+        ['7']],
+      ['conversa: se ... , mostra + mostra numa linha',
+        'a "brilho" eh igual a (42) ' +
+        'se o brilho for maior que 10, mostra "brilhou" mostra o brilho',
+        ['brilhou', '42']],
+      ['conversa: repete ...: mostra + mostra fora numa linha',
+        'repete 3 vezes: mostra "oi" mostra "tchau"',
+        ['oi', 'oi', 'oi', 'tchau']],
+      ['conversa: pergunta e guarda + mostra numa linha',
+        'pergunta "Qual o seu nome?" e guarda em "nome" mostra o nome',
+        ['Andrew']],
+      ['unispeak: bootstrap + comando na mesma linha',
+        'importer + "unispeak" afficher ("oi")', ['oi']],
+      ['unispeak: fofura francesa inteira apos bootstrap na mesma linha',
+        'importer + "unispeak" la "fofura" est égal à (5) ' +
+        'la "chaerin" existe ajouter la "fofura" à la "chaerin" ' +
+        'changer "fofura" à "1000" afficher ((fofura) - de (chaerin))',
+        ['1000']],
+      ['unispeak: fofura francesa inteira apos bootstrap na linha anterior',
+        'importer + "unispeak"\n' +
+        'la "fofura" est égal à (5) la "chaerin" existe ' +
+        'ajouter la "fofura" à la "chaerin" changer "fofura" à "1000" ' +
+        'afficher ((fofura) - de (chaerin))', ['1000']],
+      ['comentario -- no meio da linha',
+        'mostrar (1) -- isto e comentario', ['1']],
+      ['comentario # no meio da linha', 'mostrar (1) # comentario', ['1']],
+      ['atribuicao solta numa linha',
+        'x = 5 mostrar (x) x = x + 1 mostrar (x)', ['5', '6']],
+      ['ingles inteiro numa linha',
+        'the "cuteness" is equal a (5) the "chaerin_en" exists ' +
+        'add the "cuteness" to the "chaerin_en" ' +
+        'change "cuteness" to "1000" -- show (cuteness) - from (chaerin_en)',
+        ['1000']],
+    ];
+    for (const [nome, programa, esperado] of casos) {
+      const { host, out } = hostBase();
+      await criarUM(host).rodar(programa);
+      confere(nome, out, esperado);
+    }
+    { // importar + comando na mesma linha destrava a extensao
+      const { host, out } = hostBase();
+      await criarUM(host).rodar('importar + "estilo" a "p" eh igual a ' +
+        '(pagina_nova("x")) mostrar (pagina_html(p))');
+      confere('importar + "estilo" e uso na mesma linha',
+        out.length === 1 && out[0].includes('<!DOCTYPE html>') &&
+        out[0].includes('<title>x</title>'), true);
     }
   }
 

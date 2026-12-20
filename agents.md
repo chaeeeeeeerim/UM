@@ -132,6 +132,17 @@ da University M+ (UM).
   resolve ambiguidades entre línguas como `si`; um programa tem uma
   língua predominante do mapa. `um unispeak arquivo.um` imprime o
   programa traduzido para o português canônico, sem executar.
+- **Vários comandos na mesma linha (v0.5.1).** O núcleo Rust e o
+  interpretador JavaScript do Univerdroid aceitam vários comandos em uma
+  única linha, em arquivo, no terminal interativo e no aplicativo, com
+  ou sem ponto e vírgula como separador. O programa de referência inteiro
+  em uma única linha, incluindo o marcador `-- mostrar` no meio da
+  linha, produz `1000` sem erro nos dois interpretadores; os testes
+  `andrew_tudo_numa_linha_so` (Rust) e os casos de linha única de
+  `univerdroid/tests/teste.js` protegem esse comportamento. Textos entre
+  aspas nunca são separados, e dentro de parênteses `--` continua sendo
+  conta (`mostrar (10 - -2)` resulta em `12`). Alterações no analisador
+  de qualquer um dos dois interpretadores exigem rodar as duas suítes.
 - **Univerdroid e manifesto.** O aplicativo Android Univerdroid baixa as
   novidades deste repositório e se adapta a elas. Para isso, a raiz do
   repositório mantém `univerdroid.json` (manifesto: versão da UM, versão

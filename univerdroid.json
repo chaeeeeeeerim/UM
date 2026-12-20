@@ -1,17 +1,17 @@
 {
   "_formato": "Manifesto do Univerdroid, o aplicativo Android da University M+ (UM). O aplicativo baixa este arquivo do repositório oficial para saber qual é a versão atual da UM, onde estão o APK, o manual, as bibliotecas, as extensões, os exemplos, o mapa da UniSpeakEngine e o catálogo, e se adaptar às novidades. Todas as URLs raw apontam para a branch main do repositório chaeeeeeeerim/UM. Os campos sha256 permitem conferir a integridade de cada arquivo baixado antes de utilizá-lo.",
-  "versao_um": "0.5.0",
-  "versao_app_minima": "1.0.0",
-  "nucleo_minimo": "0.5.0",
+  "versao_um": "0.5.1",
+  "versao_app_minima": "1.0.1",
+  "nucleo_minimo": "0.5.1",
   "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa e a UniSpeakEngine. Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
-  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.5.0",
-  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk",
+  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.5.1",
+  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk",
   "manual": {
     "nome": "dicionary.md",
     "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural e UniSpeakEngine.",
     "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md",
-    "versao": "0.5.0",
-    "sha256": "19a05858c3da50fab7f0df11060d39ed9aefcff76e7288844bbdc9446192b1a1"
+    "versao": "0.5.1",
+    "sha256": "ae5b13a7870e7e4282b22183622f18851b9ce4d45d3c6ec06ae36360bd11cfbc"
   },
   "bibliotecas_oficiais": [
     {
@@ -204,11 +204,11 @@
   "atualizado_em": "2026-12-20",
   "apk": {
     "nome": "Univerdroid.apk",
-    "versao": "1.0.0",
+    "versao": "1.0.1",
     "pacote": "com.chaeeeeeeerim.univerdroid",
-    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk",
-    "sha256": "56b650ed6f40d995babdd8ea59aa04c2e9e1f5c98ce0220433e607884fa2e197",
-    "tamanho_bytes": 173691,
+    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk",
+    "sha256": "befb40de448e04b013673eb91adfebfcc35b9f124c91ea83f8353e6c90f57f1a",
+    "tamanho_bytes": 177787,
     "descricao": "Aplicativo Android oficial da University M+ (UM): editor, terminal, arquivos .um, bibliotecas, conversor Python, manual e atualizações pelo manifesto."
   }
 }

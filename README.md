@@ -237,6 +237,13 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 - Terminal interativo com memória, verificação sintática com
   `um verificar` e mensagens de erro em português, com indicação de linha
   e orientação de correção.
+- Vários comandos na mesma linha (v0.5.1), em arquivo, no terminal e no
+  Univerdroid, com ou sem ponto e vírgula como separador. O programa de
+  referência inteiro em uma única linha, terminando em
+  `-- mostrar (fofura) - de (chaerin)`, produz a saída `1000`, como a
+  forma em várias linhas; blocos como
+  `se (sim) então mostrar (1) senão mostrar (2) fim` e
+  `magia dobro(x): devolver (x * 2) fim` também são aceitos em uma linha.
 - Núcleo implementado em Rust, sem dependências externas, com executáveis
   prontos para Termux/aarch64 e Linux/x86_64.
 

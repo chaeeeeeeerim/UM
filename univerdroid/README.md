@@ -2,9 +2,15 @@
 
 App Android da University M+ (UM), estilo Pydroid: editor, terminal,
 arquivos `.um`, bibliotecas, manual completo e atualizações pelo GitHub.
-Pacote `com.chaeeeeeeerim.univerdroid`, versão 1.0.0, minSdk 26, target 34.
+Pacote `com.chaeeeeeeerim.univerdroid`, versão 1.0.1, minSdk 26, target 34.
 Sem serviços/fontes do Google, sem emoji de teclado na UI (ícones SVG
 desenhados); launcher é o ícone maximalista oficial da UM.
+
+A versão 1.0.1 (UM 0.5.1) corrige a execução de vários comandos em uma
+única linha no terminal e no editor, incluindo o programa de referência
+inteiro colado em uma linha e terminado em `-- mostrar (fofura) - de
+(chaerin)`, que produz a saída `1000` sem erro, e aceita ponto e vírgula
+como separador de comandos.
 
 ## Estrutura
 
@@ -14,7 +20,7 @@ desenhados); launcher é o ícone maximalista oficial da UM.
   via `ServerSocket`, seletor de arquivos do sistema, tokens, download e
   instalação de APK) e `ApkProvider` (serve o APK baixado ao instalador).
 - `assets/www/` — a interface e o núcleo:
-  - `um.js` — interpretador UM 0.5.0 reutilizável (Node e navegador):
+  - `um.js` — interpretador UM 0.5.1 reutilizável (Node e navegador):
     caixinhas/fichinhas ligadas, listas de 1, mapas/JSON, magias/recursão,
     tentar/pegar, perguntar, utilidades, `importar` bibliotecas,
     extensões `estilo`/`servidor`/`unispeak`, conversa natural, EN/ES.
@@ -61,7 +67,7 @@ e abre o instalador. Arquivos e bibliotecas do usuário ficam.
 
 ```json
 {
-  "versao": "0.5.0",
+  "versao": "1.0.0",
   "linguas": {
     "fr": {"afficher": "mostrar", "si": "se", "alors": "então"},
     "de": {"zeigen": "mostrar"},

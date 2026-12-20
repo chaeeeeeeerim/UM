@@ -1,7 +1,7 @@
 /* Univerdroid — interface. Ponte Android em window.Android; sem ela
    (navegador comum) usa memoria + fetch, pra testar a interface. */
 'use strict';
-const VERSAO_APP='1.0.0';
+const VERSAO_APP='1.0.1';
 const URL_MANIFESTO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/univerdroid.json';
 const URL_MANUAL_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md';
 const URL_UNISPEAK_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/unispeak.json';

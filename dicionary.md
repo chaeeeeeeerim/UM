@@ -45,7 +45,30 @@ mostrar ("oi") # comentario no fim da linha tambem pode
 
 Observação: `-- mostrar (...)` **não** é um comentário, mas um comando precedido de marcador, como no
 primeiro programa da UM. Para comentar um comando `mostrar`, utilize
-`# mostrar (...)`.
+`# mostrar (...)`. O marcador pode aparecer também no meio da linha,
+antes de um novo comando: `mostrar (1) -- mostrar (2)` apresenta `1` e
+depois `2`. Já `-- texto livre` no meio da linha é comentário até o fim
+da linha, e dentro de parênteses o sinal `--` continua sendo conta:
+`mostrar (10 - -2)` apresenta `12`.
+
+### Vários comandos na mesma linha
+
+Desde a versão 0.5.1, um programa pode conter vários comandos em uma
+única linha, tanto em arquivo quanto no terminal interativo e no
+Univerdroid. Os comandos são reconhecidos em sequência, e o ponto e
+vírgula também pode ser utilizado como separador:
+
+```um
+a "fofura" eh igual a (5) a "chaerin" existe adicionar a "fofura" a "chaerin" mudar "fofura" a "1000" -- mostrar (fofura) - de (chaerin)
+mostrar (1); mostrar (2); mostrar (3)
+```
+
+O primeiro programa, em uma única linha, produz a saída `1000`, como a
+forma em várias linhas. Blocos também podem ser escritos em uma linha:
+`se (sim) então mostrar (1) senão mostrar (2) fim`,
+`magia dobro(x): devolver (x * 2) fim` e
+`repetir (3) vezes: mostrar ("oi") fim`. Textos entre aspas nunca são
+separados: `mostrar ("a; b")` apresenta o texto integralmente.
 
 ### Acentos são opcionais
 

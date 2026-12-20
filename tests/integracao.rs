@@ -72,6 +72,19 @@ fn conversa_interativa_lembra_das_caixinhas() {
 }
 
 #[test]
+fn conversa_interativa_linha_completa_do_andrew() {
+    // A linha exata colada por Andrew no terminal: imprime 1000 sem
+    // erro, e o mostrar seguinte, na mesma sessão, dá 1000 de novo.
+    let (saida, erro, ok) = rodar_com_entrada(
+        &[],
+        "a \"fofura\" eh igual a (5) a \"chaerin\" existe adicionar a \"fofura\" a \"chaerin\" mudar \"fofura\" a \"1000\" -- mostrar (fofura) - de (chaerin)\nmostrar (fofura)\nsair\n",
+    );
+    assert!(ok, "{}", erro);
+    assert_eq!(saida.matches("1000").count(), 2, "{}", saida);
+    assert!(!saida.contains("Erro"), "{}", saida);
+}
+
+#[test]
 fn erro_mostra_linha_e_orientacao() {
     let pasta = std::env::temp_dir().join("um-teste-erro");
     std::fs::create_dir_all(&pasta).unwrap();
@@ -466,10 +479,10 @@ fn cli_unispeak_traduz_sem_executar() {
 #[test]
 fn manifesto_univerdroid_e_catalogo_presentes() {
     let manifesto = std::fs::read_to_string("univerdroid.json").unwrap();
-    assert!(manifesto.contains("\"versao_um\": \"0.5.0\""), "{}", manifesto);
-    assert!(manifesto.contains("\"nucleo_minimo\": \"0.5.0\""));
+    assert!(manifesto.contains("\"versao_um\": \"0.5.1\""), "{}", manifesto);
+    assert!(manifesto.contains("\"nucleo_minimo\": \"0.5.1\""));
     assert!(manifesto.contains(
-        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk"
+        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk"
     ));
     assert!(manifesto.contains(
         "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md"

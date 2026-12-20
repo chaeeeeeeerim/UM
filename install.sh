@@ -16,13 +16,13 @@ set -e
 
 cd "$(dirname "$0")"
 
-VERSAO="0.5.0"
+VERSAO="0.5.1"
 BASE_RELEASE="https://github.com/chaeeeeeeerim/UM/releases/download/v$VERSAO"
 
-# Assinaturas SHA-256 dos executáveis da release v0.5.0.
+# Assinaturas SHA-256 dos executáveis da release v0.5.1.
 # Se o arquivo obtido for diferente do esperado, a instalação é interrompida.
-SHA_TERMUX_AARCH64="05dec1d84a428ac92f7793e971d68e791f4fd94672be2092cfa1db1693338e12"
-SHA_LINUX_X86_64="cd694789279a0244931dc0c5c88d27162712a579464ffd7415f3a929ab19f873"
+SHA_TERMUX_AARCH64="d46ea7ba875e936a3cfb0d76b251190fe099863a4fc77027c6f6ecf664765d19"
+SHA_LINUX_X86_64="371f310b690ac558b91412474a5d346059f597bc1fc439ef6160b48a1ff66d58"
 
 # --- onde instalar -------------------------------------------------------
 EH_TERMUX=""

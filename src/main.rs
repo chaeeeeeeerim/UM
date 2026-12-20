@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.5.0";
+pub const VERSAO: &str = "0.5.1";
 
 // ---------------------------------------------------------------- valores
 
@@ -272,6 +272,18 @@ struct Tok {
 /// Após `--`, somente estes comandos são reconhecidos como comandos.
 /// Qualquer outro conteúdo após `--` é tratado como comentário; assim,
 /// `-- Primeiro programa` é comentário e `-- mostrar (...)` é comando.
+///
+/// O `--` vale em qualquer posição da linha, não somente no início, para
+/// o programa colado em uma linha só funcionar:
+/// `mudar "fofura" a "1000" -- mostrar (fofura) - de (chaerin)`.
+/// No meio da linha, `-- texto livre` também é comentário até o fim da
+/// linha, com duas proteções para não quebrar a subtração de negativo:
+/// dentro de parênteses, colchetes ou chaves o `--` é sempre dois sinais
+/// de menos (`mostrar (10--2)` e `mostrar (10 -- x)` valem 12), e fora
+/// deles o `--` só é comando ou comentário com espaço antes e depois e
+/// uma palavra depois dele; `mostrar 10 -- 2` continua sendo 10 - -2,
+/// porque depois do `--` vem um número, e não uma palavra. Textos entre
+/// aspas nunca são afetados: `mostrar ("a -- mostrar b")` é só texto.
 const COMANDOS: &[&str] = &[
     "mostrar", "mostra", "imprimir", "falar", "diz", "show", "print", "say", "muestra",
 ];
@@ -282,6 +294,9 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
     let mut i = 0usize;
     let mut linha = 1usize;
     let mut inicio_linha = true;
+    // Profundidade de (), [] e {}: dentro deles, "--" é subtração de
+    // negativo, nunca comando nem comentário (ver COMANDOS acima).
+    let mut profundidade = 0usize;
     while i < chars.len() {
         let c = chars[i];
         if c == '\n' {
@@ -310,27 +325,44 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
             }
             continue;
         }
-        // "--" no começo da linha: se depois vem um comando, é só enfeite
-        // (setinha), igual no exemplo do Andrew: `-- mostrar (...)`.
-        // Se depois vem texto livre, é comentário.
-        if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' && inicio_linha {
-            let resto: String = chars[i + 2..]
+        // "--" em qualquer posição da linha: se depois vem um comando, é
+        // só enfeite (setinha), igual no exemplo do Andrew:
+        // `-- mostrar (...)`. Se depois vem texto livre, é comentário até
+        // o fim da linha. No meio da linha valem as proteções descritas
+        // em COMANDOS: fora de (), [] e {}, com espaço antes e depois do
+        // "--" (ou logo depois de ;, : ou ,) e uma palavra depois dele.
+        // Sem palavra depois (número, parênteses...), é subtração de
+        // negativo: `mostrar 10 -- 2` vale 12.
+        if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' && profundidade == 0 {
+            let antes_ok = inicio_linha
+                || (i > 0
+                    && (chars[i - 1].is_whitespace()
+                        || matches!(chars[i - 1], ';' | ':' | ',')));
+            let depois_ok = inicio_linha
+                || i + 2 >= chars.len()
+                || chars[i + 2].is_whitespace();
+            if antes_ok && depois_ok {
+                let resto: String = chars[i + 2..]
 .iter()
 .take_while(|ch| **ch!= '\n')
 .collect();
-            let primeira = resto
-.trim()
+                let resto = resto.trim();
+                let primeira = resto
 .split(|ch: char|!ch.is_alphabetic() && ch!= '_')
 .next()
 .unwrap_or("");
-            if COMANDOS.contains(&norm(primeira).as_str()) {
-                i += 2;
-                continue;
-            } else {
-                while i < chars.len() && chars[i]!= '\n' {
-                    i += 1;
+                if COMANDOS.contains(&norm(primeira).as_str()) {
+                    i += 2;
+                    inicio_linha = false;
+                    continue;
+                } else if inicio_linha || resto.is_empty() || !primeira.is_empty() {
+                    while i < chars.len() && chars[i]!= '\n' {
+                        i += 1;
+                    }
+                    continue;
                 }
-                continue;
+                // Meio da linha e sem palavra depois do "--": cai para os
+                // dois sinais de menos logo abaixo.
             }
         }
         inicio_linha = false;
@@ -426,6 +458,11 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
             continue;
         }
         if "()[]{},:.;+-*/%=<>".contains(c) {
+            if matches!(c, '(' | '[' | '{') {
+                profundidade += 1;
+            } else if matches!(c, ')' | ']' | '}') {
+                profundidade = profundidade.saturating_sub(1);
+            }
             toks.push(Tok {
                 token: Token::Simbolo(c.to_string()),
                 linha,
@@ -805,6 +842,30 @@ impl Parser {
     ///   se o brilho for maior que 10, mostra "brilhou"
     ///   repete 3 vezes: mostra "oi"
     /// O segundo valor indica se ainda e preciso esperar o fim.
+    /// Consome um `fim` opcional somente quando ele está na mesma linha
+    /// em que o comando anterior terminou:
+    /// `se (sim) então mostrar (1) senão mostrar (2) fim`.
+    /// Um `fim` na linha seguinte não é consumido aqui, porque ele pode
+    /// ser o encerramento do bloco de fora (magia, enquanto...), como em
+    /// um `se ... senão ...` de uma linha dentro de uma magia, cujo
+    /// `fim` próprio é o da magia, na linha seguinte.
+    fn consumir_fim_opcional_na_mesma_linha(&mut self) {
+        let linha_anterior = if self.pos > 0 {
+            self.toks[self.pos - 1].linha
+        } else {
+            self.linha()
+        };
+        let posicao = self.pos;
+        while self.eh_simbolo(";") {
+            self.avancar();
+        }
+        if self.eh_fim() && self.linha() == linha_anterior {
+            self.avancar();
+        } else {
+            self.pos = posicao;
+        }
+    }
+
     fn corpo_conversa_ou_bloco(
         &mut self,
         paradas: &[&str],
@@ -1441,35 +1502,54 @@ impl Parser {
                 ramos.push((cond, corpo));
                 let mut senao = None;
                 if !precisa_fim {
-                    // se cond, mostra "a" senao mostra "b"
-                    let posicao = self.pos;
-                    self.pular_linhas();
-                    if self.eh_senao() {
+                    // Corpo de uma linha só, com senão e senão-se
+                    // encadeados também em uma linha só:
+                    // se (sim) então mostrar (1) senão mostrar (2) fim
+                    // se cond, mostra "a" senao se outra, mostra "b"
+                    //   senao mostra "c" fim
+                    // O fim depois do corpo inline do senão é opcional e
+                    // só é consumido na mesma linha (ver
+                    // consumir_fim_opcional_na_mesma_linha).
+                    let mut ramo_precisa_fim = false;
+                    loop {
+                        let posicao = self.pos;
+                        self.pular_linhas();
+                        if !self.eh_senao() {
+                            if ramo_precisa_fim {
+                                // O corpo do senão-se foi um bloco
+                                // clássico: o fim dele é este.
+                                self.esperar_fim("se")?;
+                            } else {
+                                self.pos = posicao;
+                            }
+                            break;
+                        }
                         self.consumir_senao();
                         if self.eh_alguma(&["se", "if", "si"]) {
                             self.avancar();
                             let cond = self.condicao_conversa()?;
-                            let (corpo, _) =
+                            let (corpo, precisa) =
                                 self.corpo_conversa_ou_bloco(&["senao"], "se")?;
+                            ramo_precisa_fim = precisa;
                             ramos.push((cond, corpo));
-                        } else {
-                            if self.eh_simbolo(",") || self.eh_simbolo(":") {
-                                self.avancar();
-                            }
-                            if self.eh_alguma(&["entao", "then", "entonces"]) {
-                                self.avancar();
-                            }
-                            if matches!(self.atual().token, Token::NovaLinha | Token::Fim)
-                            {
-                                senao = Some(self.bloco_ate_fim(&[], "se")?);
-                                self.pular_linhas();
-                                self.esperar_fim("se")?;
-                            } else {
-                                senao = Some(vec![self.comando()?]);
-                            }
+                            continue;
                         }
-                    } else {
-                        self.pos = posicao;
+                        if self.eh_simbolo(",") || self.eh_simbolo(":") {
+                            self.avancar();
+                        }
+                        if self.eh_alguma(&["entao", "then", "entonces"]) {
+                            self.avancar();
+                        }
+                        if matches!(self.atual().token, Token::NovaLinha | Token::Fim)
+                        {
+                            senao = Some(self.bloco_ate_fim(&[], "se")?);
+                            self.pular_linhas();
+                            self.esperar_fim("se")?;
+                        } else {
+                            senao = Some(vec![self.comando()?]);
+                            self.consumir_fim_opcional_na_mesma_linha();
+                        }
+                        break;
                     }
                     ComandoTipo::Se(ramos, senao)
                 } else {
@@ -1571,6 +1651,11 @@ impl Parser {
                         }
                     }
                 }
+                // Dois-pontos opcional depois dos parâmetros (ou do nome),
+                // como no repete: magia dobro(x): devolver (x * 2) fim
+                if self.eh_simbolo(":") {
+                    self.avancar();
+                }
                 let corpo = self.bloco_ate_fim(&[], "magia")?;
                 self.pular_linhas();
                 self.esperar_fim("magia")?;
@@ -1588,6 +1673,11 @@ impl Parser {
             }
             "tentar" => {
                 self.avancar();
+                // Dois-pontos opcional, como na magia:
+                // tentar: dar erro ("x") pegar "erro": mostrar (erro) fim
+                if self.eh_simbolo(":") {
+                    self.avancar();
+                }
                 let corpo = self.bloco_ate_fim(&["pegar"], "tentar")?;
                 self.pular_linhas();
                 if self.eh_pegar() {
@@ -1614,6 +1704,9 @@ impl Parser {
                 } else {
                     None
                 };
+                if self.eh_simbolo(":") {
+                    self.avancar();
+                }
                 let socorro = self.bloco_ate_fim(&[], "tentar")?;
                 self.pular_linhas();
                 self.esperar_fim("tentar")?;
@@ -7027,6 +7120,128 @@ mod testes {
              -- mostrar (fofura) - de (chaerin)",
         );
         assert_eq!(saida, vec!["1000"]);
+    }
+
+    #[test]
+    fn andrew_tudo_numa_linha_so() {
+        // As linhas exatas coladas por Andrew no terminal, em uma linha
+        // só. A segunda imprime exatamente 1000, sem erro depois, e o
+        // mostrar seguinte, na mesma sessão, continua dando 1000.
+        let sem_mostrar = "a \"fofura\" eh igual a (5) a \"chaerin\" existe \
+             adicionar a \"fofura\" a \"chaerin\" mudar \"fofura\" a \"1000\"";
+        let com_mostrar = "a \"fofura\" eh igual a (5) a \"chaerin\" existe \
+             adicionar a \"fofura\" a \"chaerin\" mudar \"fofura\" a \"1000\" \
+             -- mostrar (fofura) - de (chaerin)";
+
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        interpretador
+.executar_fonte(sem_mostrar)
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        assert_eq!(interpretador.saida, Vec::<String>::new());
+        interpretador
+.executar_fonte("mostrar (fofura)")
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        assert_eq!(interpretador.saida, vec!["1000"]);
+
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        interpretador
+.executar_fonte(com_mostrar)
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        assert_eq!(interpretador.saida, vec!["1000"]);
+        interpretador
+.executar_fonte("mostrar (fofura)")
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        assert_eq!(interpretador.saida, vec!["1000", "1000"]);
+    }
+
+    #[test]
+    fn se_senao_inline_numa_linha_so() {
+        // Os dois ramos, com o fim na mesma linha, e o senão-se
+        // encadeado também em uma linha só.
+        assert_eq!(
+            rodar("se (sim) então mostrar (1) senão mostrar (2) fim"),
+            vec!["1"]
+        );
+        assert_eq!(
+            rodar("se (nao) então mostrar (1) senão mostrar (2) fim"),
+            vec!["2"]
+        );
+        assert_eq!(
+            rodar(
+                "se (nao) então mostrar (1) senão se (sim) então mostrar (2) \
+                 senão mostrar (3) fim"
+            ),
+            vec!["2"]
+        );
+        assert_eq!(
+            rodar(
+                "se (nao) então mostrar (1) senão se (nao) então mostrar (2) \
+                 senão mostrar (3) fim"
+            ),
+            vec!["3"]
+        );
+        // Sem o fim também continua valendo, e dentro de uma magia o
+        // fim da linha seguinte é o da magia, não o do se.
+        assert_eq!(
+            rodar("se (sim) então mostrar (1) senão mostrar (2)"),
+            vec!["1"]
+        );
+        assert_eq!(
+            rodar(
+                "magia escolhe()\n\
+                   se (sim) então mostrar (1) senão mostrar (2)\n\
+                 fim\n\
+                 escolhe()"
+            ),
+            vec!["1"]
+        );
+    }
+
+    #[test]
+    fn magia_e_tentar_com_dois_pontos_numa_linha_so() {
+        assert_eq!(
+            rodar("magia dobro(x): devolver (x * 2) fim mostrar (dobro(21))"),
+            vec!["42"]
+        );
+        assert_eq!(
+            rodar(
+                "tentar: dar erro (\"deu ruim\") pegar \"erro\": mostrar (erro) fim"
+            ),
+            vec!["deu ruim"]
+        );
+    }
+
+    #[test]
+    fn ponto_virgula_e_tracos_no_meio_da_linha() {
+        // ; separa comandos; -- texto no meio da linha é comentário até
+        // o fim da linha; -- mostrar (e equivalentes) no meio da linha é
+        // comando; -- dentro de texto entre aspas é só texto.
+        let saida = rodar(
+            "mostrar (1); mostrar (2)\n\
+             mostrar (3) -- texto livre qualquer\n\
+             mostrar (4) -- mostrar (5)\n\
+             mostrar (6) -- show (7)\n\
+             -- texto livre no inicio da linha\n\
+             mostrar (\"a -- mostrar b\")",
+        );
+        assert_eq!(saida, vec!["1", "2", "3", "4", "5", "6", "7", "a -- mostrar b"]);
+    }
+
+    #[test]
+    fn subtracao_de_negativo_nao_quebra() {
+        // Dentro de parênteses o -- é sempre dois sinais de menos; fora
+        // deles, sem palavra depois do --, também é subtração.
+        let saida = rodar(
+            "a \"x\" eh igual a (2)\n\
+             mostrar (10 - -2)\n\
+             mostrar (10--2)\n\
+             mostrar (10 -- 2)\n\
+             mostrar (10 -- x)\n\
+             mostrar 10 -- 2",
+        );
+        assert_eq!(saida, vec!["12", "12", "12", "12", "12"]);
     }
 
     #[test]
