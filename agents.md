@@ -8,6 +8,15 @@ da University M+ (UM).
 
 1. O nome da linguagem é **University M+**. A sigla permanece **UM**, o
    comando permanece `um` e a extensão de arquivo permanece `.um`.
+   Os ícones oficiais, definidos por Andrew em 20 de dezembro de 2026,
+   encontram-se em `assets/icones/`: o minimalista
+   (`um-minimalista.png` e a referência vetorial `um-minimalista.svg`,
+   sinal de menor cinza sobre fundo branco, simples e fácil de
+   replicar) e o maximalista (`um-maximalista.png`, letras UM em lilás
+   com contorno roxo sobre fundo azul-marinho estrelado, para
+   apresentação e divulgação, exibido no início do README). Não devem
+   ser substituídos nem redesenhados sem solicitação expressa de
+   Andrew.
 2. A documentação, as mensagens do instalador, a ajuda da interface de
    linha de comando e as mensagens de erro devem ser redigidas em
    português formal, claro e profissional, sem gírias e sem emojis ou

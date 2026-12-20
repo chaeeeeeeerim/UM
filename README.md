@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icones/um-maximalista.png" alt="Ícone maximalista oficial da University M+ (UM)" width="220">
+</p>
+
 # University M+ (UM)
 
 A University M+ (UM) é uma linguagem de programação simples, poderosa e
@@ -227,6 +231,16 @@ Para executar os testes:
 ```bash
 cargo test
 ```
+
+## Identidade visual
+
+A University M+ (UM) possui dois ícones oficiais, definidos por Andrew em
+20 de dezembro de 2026, disponíveis no diretório `assets/icones/`:
+
+| Ícone | Arquivo | Utilização |
+| --- | --- | --- |
+| Minimalista | `um-minimalista.png` e `um-minimalista.svg` | Forma simples e fácil de replicar: um sinal de menor cinza sobre fundo branco, para ícones pequenos, favicon e reproduções rápidas. A versão SVG é a referência vetorial. |
+| Maximalista | `um-maximalista.png` | Forma apresentável: as letras UM em lilás com contorno roxo sobre fundo azul-marinho estrelado, atravessadas pelo sinal de menor, para capa, apresentações e divulgação. É o ícone exibido no início deste documento. |
 
 ## Licença
 
