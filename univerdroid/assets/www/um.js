@@ -1,16 +1,19 @@
 /* Univerdroid — interpretador da University M+ (UM) em JavaScript.
-   Nucleo compativel com UM 0.6.0: caixinhas/fichinhas ligadas, listas de 1,
-   mapas/JSON, magias/recursao, tentar/pegar, perguntar, utilidades,
-   importar bibliotecas, extensoes estilo/servidor/unispeak/multiUM,
-   conversa natural e aliases EN/ES (+ FR/DE/IT/NL via UniSpeakEngine).
+   Nucleo compativel com UM 0.7.0: caixinhas/fichinhas ligadas, listas de 1,
+   mapas/JSON, magias/recursao, tentar/pegar, perguntar, utilidades
+   (incluindo seno/cosseno/tangente/pi), importar bibliotecas, extensoes
+   estilo/servidor/unispeak/multiUM/video, conversa natural e aliases
+   EN/ES (+ FR/DE/IT/NL via UniSpeakEngine). A extensao video desenha
+   quadros RGBA de verdade num framebuffer proprio (sem canvas); gerar
+   o MP4 H.264 e trabalho do host (Univerdroid no Android).
    A extensao multiUM (importar + "multiUM", com ou sem aspas) valida
    variacoes de escrita e libera truques rapidos, como "chae" eh (7).
    Reutilizavel fora do Android: const {criarUM} = require('./um.js') */
 (function (global) {
 'use strict';
-const VERSAO_UM = '0.6.0';
-const NUCLEO = 6; // nucleo_minimo inteiro do manifesto (0.6.x -> 6)
-const MULTIUM_VERSAO = '0.6.0'; // versao da extensao multiUM (a da UM)
+const VERSAO_UM = '0.7.0';
+const NUCLEO = 7; // nucleo_minimo inteiro do manifesto (0.7.x -> 7)
+const MULTIUM_VERSAO = '0.7.0'; // versao da extensao multiUM (a da UM)
 
 function semAcento(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 class ErroUM extends Error{constructor(msg,linha){super(msg);this.linha=linha;}}
@@ -164,6 +167,8 @@ function mostrarValor(v){
     return v.nome+' { '+ps.join(', ')+(ps.length?' ':'')+'}';}
   if(ehMapa(v)){const ps=[...v.entradas].map(([k,val])=>k+': '+(typeof val==='string'?'"'+val+'"':mostrarValor(val)));
     return'{ '+ps.join(', ')+(ps.length?' ':'')+'}';}
+  if(v&&v.__video)return'video '+v.largura+'x'+v.altura+', '+v.fps+' fps, '+
+    v.quadros+(v.quadros===1?' quadro':' quadros');
   if(v&&v.__pagina)return'pagina "'+v.titulo+'"';
   if(v&&v.__elemento)return'elemento '+v.tipo;
   return String(v);
@@ -314,7 +319,17 @@ class ParserExpr{
     this.erro('Expressao incompleta ou estranha perto de "'+(t.v||'fim')+'".');
   }
 }
-function parseExpr(s,linha,multiUM){return new ParserExpr(s,linha,multiUM).parse();}
+const CACHE_EXPR=new Map();
+function parseExpr(s,linha,multiUM){
+  const chave=(multiUM?'m:':'n:')+s;
+  let arvore=CACHE_EXPR.get(chave);
+  if(!arvore){
+    arvore=new ParserExpr(s,linha,multiUM).parse();
+    if(CACHE_EXPR.size>=5000)CACHE_EXPR.clear();
+    CACHE_EXPR.set(chave,arvore);
+  }
+  return arvore;
+}
 
 /* ---------------- conversa natural -> UM classica ---------------- */
 function conversaParaUM(linha){
@@ -389,6 +404,7 @@ const INICIOS_COMANDO=[
   [/^(a|the|la|o)\s+"[^"]+"\s+(eh\s+igual\s+a|é\s+igual\s+a|is\s+equal\s+(to|a)|es\s+igual\s+a|existe|exists|=)/i,'criar'],
   [/^(mostrar|show)\b/i,'mostrar'],
   [/^(importar|import|usar|use)\s*\+\s*"?multium"?\b/i,'importarMulti'],
+  [/^(importar|import|usar|use)\s*\+\s*"?v[ií]deo"?\b/i,'importarVideo'],
   [/^(importar|import|usar|use|importer|importieren|importare|importeer)\s*\+?\s*"/i,'importar'],
   [/^(mudar|change|cambiar)\s+"/i,'mudar'],
   [/^(adicionar|add|añadir|anadir|colocar)\b/i,'adicionar'],
@@ -880,6 +896,95 @@ function paginaParaHtml(pag){
    '<style>\n'+regras.join('\n')+'\n</style>\n</head>\n<body>\n<main class="um-pagina">\n'+corpo+'\n</main>\n</body>\n</html>\n';
 }
 
+
+/* ---------------- video (extensao) ----------------
+   Desenho de verdade num framebuffer RGBA proprio (Uint8ClampedArray),
+   sem depender de canvas: fundo, ponto (circulo), circulo, anel, linha,
+   retangulo, com alfa (source-over) e corte nas bordas (clip). Cada
+   video_quadro entrega os pixels ao host (base64), que codifica o MP4
+   H.264 (MediaCodec no Android). Sem host de video, video_salvar da
+   erro claro: desenho e contagem funcionam, MP4 nao e simulado. */
+const VIDEO_LADO_MIN=16, VIDEO_LADO_MAX=1280, VIDEO_FPS_MAX=60,
+      VIDEO_QUADROS_MAX=1800;
+function corVideo(v,linha){
+  const texto=String(v===undefined||v===null?'':v).trim();
+  const nome=semAcento(texto).replace(/\s+/g,'_');
+  if(nome==='transparente')return[0,0,0,0];
+  const hex=CORES[nome]||texto;
+  let m=hex.match(/^#([0-9a-fA-F]{3})$/);
+  if(m)return[...m[1]].map(c=>parseInt(c+c,16)).concat(255);
+  m=hex.match(/^#([0-9a-fA-F]{6})([0-9a-fA-F]{2})?$/);
+  if(m)return[parseInt(m[1].slice(0,2),16),parseInt(m[1].slice(2,4),16),
+    parseInt(m[1].slice(4,6),16),m[2]?parseInt(m[2],16):255];
+  throw new ErroUM('Cor "'+texto+'" nao conhecida. Dica: use um nome como '+
+    '"rosa", "azul", "branco" ou um codigo hexadecimal como "#050510" '+
+    '(#rgb, #rrggbb ou #rrggbbaa, com alfa).',linha);
+}
+function numeroVideo(v,nome,linha){
+  const n=typeof v==='number'?v:parseFloat(String(v).replace(',','.'));
+  if(!Number.isFinite(n))
+    throw new ErroUM('O '+nome+' do video precisa ser um numero; recebi "'+
+      mostrarValor(v)+'".',linha);
+  return n;
+}
+function inteiroVideo(v,nome,linha){
+  const n=numeroVideo(v,nome,linha);
+  if(!Number.isInteger(n))
+    throw new ErroUM('O '+nome+' do video precisa ser um numero inteiro; '+
+      'recebi '+mostrarValor(v)+'.',linha);
+  return n;
+}
+function filmeVideo(v,linha){
+  if(!v||typeof v!=='object'||!v.__video)
+    throw new ErroUM('Isso nao e um video. Dica: crie com '+
+      'a "filme" eh igual a (video_novo(720, 720, 30)) e passe o filme '+
+      'como primeiro argumento das magias video_*.',linha);
+  if(v._salvo)
+    throw new ErroUM('Este video ja foi salvo e esta encerrado. Dica: crie '+
+      'outro com video_novo(...) para desenhar de novo.',linha);
+  return v;
+}
+function pintarPixel(filme,x,y,cor){
+  if(x<0||y<0||x>=filme.largura||y>=filme.altura)return; // clip
+  const i=(y*filme.largura+x)*4, px=filme._pixels;
+  const alfa=cor[3]/255;
+  if(alfa>=1){px[i]=cor[0];px[i+1]=cor[1];px[i+2]=cor[2];px[i+3]=255;return;}
+  if(alfa<=0)return;
+  const alfaFundo=px[i+3]/255, alfaSaida=alfa+alfaFundo*(1-alfa);
+  for(let c=0;c<3;c++)
+    px[i+c]=(cor[c]*alfa+px[i+c]*alfaFundo*(1-alfa))/alfaSaida;
+  px[i+3]=Math.round(alfaSaida*255);
+}
+// pinta a caixa [x0..x1]x[y0..y1] (ja cortada) onde dentro(px,py) vale,
+// com px/py no centro do pixel
+function pintarArea(filme,x0,y0,x1,y1,cor,dentro){
+  x0=Math.max(0,Math.floor(x0)); y0=Math.max(0,Math.floor(y0));
+  x1=Math.min(filme.largura-1,Math.ceil(x1));
+  y1=Math.min(filme.altura-1,Math.ceil(y1));
+  const px=filme._pixels, opaco=cor[3]>=255;
+  if(cor[3]<=0)return;
+  const alfa=cor[3]/255, resto=1-alfa;
+  const cr=cor[0]*alfa, cg=cor[1]*alfa, cb=cor[2]*alfa;
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    if(!dentro(x+0.5,y+0.5))continue;
+    const i=(y*filme.largura+x)*4;
+    if(opaco){px[i]=cor[0];px[i+1]=cor[1];px[i+2]=cor[2];px[i+3]=255;}
+    else if(px[i+3]===255){ // fundo opaco: mistura simples, alfa fica 255
+      px[i]=cr+px[i]*resto;px[i+1]=cg+px[i+1]*resto;px[i+2]=cb+px[i+2]*resto;
+    }else pintarPixel(filme,x,y,cor);
+  }
+}
+function base64DeBytes(bytes){
+  if(typeof Buffer!=='undefined')
+    return Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength)
+      .toString('base64');
+  let binario='';
+  const PASSO=0x8000;
+  for(let i=0;i<bytes.length;i+=PASSO)
+    binario+=String.fromCharCode.apply(null,bytes.subarray(i,i+PASSO));
+  return btoa(binario);
+}
+
 /* ---------------- interpretador ---------------- */
 function criarUM(host){
   host=host||{};
@@ -891,6 +996,7 @@ function criarUM(host){
   let unispeakAtivo=false;
   let multiUMAtivo=false;
   let linguaUnispeak=null;
+  let contadorVideo=0;
   const mapasUni=()=>mapaUnispeakCompleto(host.unispeakBaixado?host.unispeakBaixado():null);
 
   function caixa(escopos,nome){
@@ -939,7 +1045,8 @@ function criarUM(host){
         if(ehMapa(a)){const v=a.entradas.get(no.nome);return v===undefined?null:v;}
         if(a&&typeof a==='object'&&no.nome in a)return a[no.nome];
         return null;}
-      case 'chamada':{const args=[];for(const x of no.args)args.push(await avaliar(x,escopos,linha));
+      case 'chamada':{checarExtensao(no.nome,linha);
+        const args=[];for(const x of no.args)args.push(await avaliar(x,escopos,linha));
         return chamar(no.nome,args,escopos,linha);}
     }
     throw new ErroUM('Expressao nao entendida.',linha);
@@ -957,11 +1064,37 @@ function criarUM(host){
     server_files:'servidor_arquivos',server_fetch:'servidor_buscar',localhost_fetch:'localhost_buscar',
     pagina_nueva:'pagina_nova',pagina_color:'pagina_cor',pagina_agregar:'pagina_adicionar',
     imagen:'imagem',anadir_elemento:'adicionar_elemento',guardar_pagina:'pagina_salvar',
-    servidor_iniciar:'servidor_ligar',servidor_archivos:'servidor_arquivos',buscar_localhost:'localhost_buscar'};
+    servidor_iniciar:'servidor_ligar',servidor_archivos:'servidor_arquivos',buscar_localhost:'localhost_buscar',
+    sin:'seno',cos:'cosseno',coseno:'cosseno',tan:'tangente',
+    video_new:'video_novo',nuevo_video:'video_novo',
+    video_background:'video_fundo',video_fondo:'video_fundo',
+    video_dot:'video_ponto',video_punto:'video_ponto',
+    video_circle:'video_circulo',
+    video_ring:'video_anel',video_anillo:'video_anel',
+    video_line:'video_linha',video_linea:'video_linha',
+    video_rectangle:'video_retangulo',video_rectangulo:'video_retangulo',
+    video_frame:'video_quadro',video_cuadro:'video_quadro',
+    video_frames:'video_quadros',video_cuadros:'video_quadros',
+    video_save:'video_salvar',guardar_video:'video_salvar'};
   const MAGIAS_ESTILO=['pagina_nova','pagina_cor','elemento','imagem','estilo','pagina_adicionar',
     'adicionar_elemento','pagina_html','pagina_salvar','cor'];
   const MAGIAS_SERVIDOR=['servidor_ligar','servidor_pagina','servidor_arquivos','servidor_buscar','localhost_buscar'];
+  const MAGIAS_VIDEO=['video_novo','video_fundo','video_ponto','video_circulo',
+    'video_anel','video_linha','video_retangulo','video_quadro',
+    'video_quadros','video_salvar'];
 
+  function checarExtensao(nomeBruto,linha){
+    if(magias.has(nomeBruto))return;
+    let nome=semAcento(nomeBruto);
+    if(ALIASES[nome])nome=ALIASES[nome];
+    if(magias.has(nome))return;
+    if(MAGIAS_ESTILO.includes(nome)&&!extensoes.has('estilo'))
+      throw new ErroUM('A magia "'+nome+'" e da extensao estilo. Dica: escreva importar + "estilo" no comeco do programa.',linha);
+    if(MAGIAS_SERVIDOR.includes(nome)&&!extensoes.has('servidor'))
+      throw new ErroUM('A magia "'+nome+'" e da extensao servidor. Dica: escreva importar + "servidor" no comeco do programa.',linha);
+    if(MAGIAS_VIDEO.includes(nome)&&!extensoes.has('video'))
+      throw new ErroUM('A magia "'+nome+'" e da extensao video. Dica: escreva importar + "video" no comeco do programa.',linha);
+  }
   async function chamar(nomeBruto,args,escopos,linha){
     let nome=semAcento(nomeBruto);
     if(ALIASES[nome])nome=ALIASES[nome];
@@ -973,10 +1106,7 @@ function criarUM(host){
       catch(e){if(e instanceof Devolver)return e.v;throw e;}
       return null;
     }
-    if(MAGIAS_ESTILO.includes(nome)&&!extensoes.has('estilo'))
-      throw new ErroUM('A magia "'+nome+'" e da extensao estilo. Dica: escreva importar + "estilo" no comeco do programa.',linha);
-    if(MAGIAS_SERVIDOR.includes(nome)&&!extensoes.has('servidor'))
-      throw new ErroUM('A magia "'+nome+'" e da extensao servidor. Dica: escreva importar + "servidor" no comeco do programa.',linha);
+    checarExtensao(nomeBruto,linha);
     if(nome==='multi_um_versao')nome='multium_versao';
     if(nome==='multi_um_normalizar')nome='multium_normalizar';
     if((nome==='multium_versao'||nome==='multium_normalizar')&&
@@ -1009,6 +1139,10 @@ function criarUM(host){
       case 'inverter':return Array.isArray(a[0])?[...a[0]].reverse():String(a[0]).split('').reverse().join('');
       case 'arredondar':{const c=a[1]||0;return Math.round(num(a[0])*10**c)/10**c;}
       case 'raiz':return Math.sqrt(num(a[0]));
+      case 'seno':return Math.sin(num(a[0]));
+      case 'cosseno':return Math.cos(num(a[0]));
+      case 'tangente':return Math.tan(num(a[0]));
+      case 'pi':return Math.PI;
       case 'potencia':return Math.pow(num(a[0]),num(a[1]));
       case 'absoluto':return Math.abs(num(a[0]));
       case 'piso':return Math.floor(num(a[0]));
@@ -1023,7 +1157,7 @@ function criarUM(host){
       case 'hora':return new Date().toTimeString().slice(0,8);
       case 'tipo':return a[0]===null||a[0]===undefined?'nada':typeof a[0]==='boolean'?'sim ou nao':
         typeof a[0]==='number'?'numero':typeof a[0]==='string'?'texto':Array.isArray(a[0])?'lista':
-        ehFicha(a[0])?'fichinha':'mapa';
+        ehFicha(a[0])?'fichinha':(a[0]&&a[0].__video)?'video':'mapa';
       case 'primeiro':return a[0]&&a[0].length?a[0][0]:null;
       case 'ultimo':return a[0]&&a[0].length?a[0][a[0].length-1]:null;
       case 'pegar':return a[0]&&a[0][a[1]-1]!==undefined?a[0][a[1]-1]:null;
@@ -1088,8 +1222,168 @@ function criarUM(host){
         return novoMapa({status:r.status,corpo:r.corpo});}
       case 'localhost_buscar':{const r=await requisicao('GET','http://127.0.0.1:'+a[0]+(a[1]||'/'),null,{},linha);
         return novoMapa({status:r.status,corpo:r.corpo});}
+      /* video */
+      case 'video_novo':{
+        const largura=inteiroVideo(a[0],'largura',linha);
+        const altura=inteiroVideo(a[1],'altura',linha);
+        const fps=inteiroVideo(a[2],'fps (quadros por segundo)',linha);
+        for(const[lado,nomeLado]of[[largura,'largura'],[altura,'altura']]){
+          if(lado<VIDEO_LADO_MIN||lado>VIDEO_LADO_MAX)
+            throw new ErroUM('A '+nomeLado+' do video precisa ficar entre '+
+              VIDEO_LADO_MIN+' e '+VIDEO_LADO_MAX+' pixels; recebi '+lado+'.',linha);
+          if(lado%2!==0)
+            throw new ErroUM('A '+nomeLado+' do video precisa ser par (o MP4 '+
+              'trabalha com blocos de 2 pixels); recebi '+lado+
+              '. Dica: use '+(lado+1)+' ou '+(lado-1)+'.',linha);
+        }
+        if(fps<1||fps>VIDEO_FPS_MAX)
+          throw new ErroUM('O fps do video precisa ficar entre 1 e '+
+            VIDEO_FPS_MAX+'; recebi '+fps+'.',linha);
+        const pixels=new Uint8ClampedArray(largura*altura*4);
+        for(let i=3;i<pixels.length;i+=4)pixels[i]=255; // comeca preto opaco
+        return{__video:true,id:'video-'+(++contadorVideo),largura,altura,fps,
+          quadros:0,_pixels:pixels,_ultimoQuadro:null,
+          _hostIniciado:false,_salvo:false};}
+      case 'video_fundo':{const filme=filmeVideo(a[0],linha);
+        const cor=corVideo(a[1],linha), px=filme._pixels;
+        if(cor[3]>=255){ // caminho rapido: preenche dobrando a copia
+          px[0]=cor[0];px[1]=cor[1];px[2]=cor[2];px[3]=255;
+          let feito=4;
+          while(feito<px.length){
+            const copia=Math.min(feito,px.length-feito);
+            px.copyWithin(feito,0,copia);feito+=copia;
+          }
+        }else if(cor[3]>0)
+          for(let y=0;y<filme.altura;y++)for(let x=0;x<filme.largura;x++)
+            pintarPixel(filme,x,y,cor);
+        return filme;}
+      case 'video_ponto':{const filme=filmeVideo(a[0],linha);
+        const x=numeroVideo(a[1],'x',linha), y=numeroVideo(a[2],'y',linha);
+        const cor=corVideo(a[3],linha);
+        const tamanho=a[4]===undefined?2:numeroVideo(a[4],'tamanho',linha);
+        if(tamanho<0)throw new ErroUM('O tamanho do ponto nao pode ser '+
+          'negativo; recebi '+mostrarValor(a[4])+'.',linha);
+        const r=tamanho/2, r2=r*r;
+        pintarArea(filme,x-r-1,y-r-1,x+r+1,y+r+1,cor,
+          (px,py)=>(px-x)*(px-x)+(py-y)*(py-y)<=r2);
+        return filme;}
+      case 'video_circulo':{const filme=filmeVideo(a[0],linha);
+        const x=numeroVideo(a[1],'x',linha), y=numeroVideo(a[2],'y',linha);
+        const raio=numeroVideo(a[3],'raio',linha);
+        if(raio<0)throw new ErroUM('O raio do circulo nao pode ser '+
+          'negativo; recebi '+mostrarValor(a[3])+'.',linha);
+        const cor=corVideo(a[4],linha);
+        const raio2=raio*raio;
+        pintarArea(filme,x-raio-1,y-raio-1,x+raio+1,y+raio+1,cor,
+          (px,py)=>(px-x)*(px-x)+(py-y)*(py-y)<=raio2);
+        return filme;}
+      case 'video_anel':{const filme=filmeVideo(a[0],linha);
+        const x=numeroVideo(a[1],'x',linha), y=numeroVideo(a[2],'y',linha);
+        const raio=numeroVideo(a[3],'raio',linha);
+        if(raio<0)throw new ErroUM('O raio do anel nao pode ser '+
+          'negativo; recebi '+mostrarValor(a[3])+'.',linha);
+        const cor=corVideo(a[4],linha);
+        const grossura=a[5]===undefined?2:numeroVideo(a[5],'grossura',linha);
+        if(grossura<0)throw new ErroUM('A grossura do anel nao pode ser '+
+          'negativa; recebi '+mostrarValor(a[5])+'.',linha);
+        const alcance=raio+grossura/2;
+        pintarArea(filme,x-alcance-1,y-alcance-1,x+alcance+1,y+alcance+1,cor,
+          (px,py)=>Math.abs(Math.hypot(px-x,py-y)-raio)<=grossura/2);
+        return filme;}
+      case 'video_linha':{const filme=filmeVideo(a[0],linha);
+        const x1=numeroVideo(a[1],'x1',linha), y1=numeroVideo(a[2],'y1',linha);
+        const x2=numeroVideo(a[3],'x2',linha), y2=numeroVideo(a[4],'y2',linha);
+        const cor=corVideo(a[5],linha);
+        const grossura=a[6]===undefined?2:numeroVideo(a[6],'grossura',linha);
+        if(grossura<0)throw new ErroUM('A grossura da linha nao pode ser '+
+          'negativa; recebi '+mostrarValor(a[6])+'.',linha);
+        const r=grossura/2, r2=r*r;
+        if(cor[3]<255){ // alfa: distancia exata, sem carimbo repetido
+          const margem=r+1;
+          pintarArea(filme,Math.min(x1,x2)-margem,Math.min(y1,y2)-margem,
+            Math.max(x1,x2)+margem,Math.max(y1,y2)+margem,cor,(px,py)=>{
+              const dx=x2-x1,dy=y2-y1,comp2=dx*dx+dy*dy;
+              let t=comp2?((px-x1)*dx+(py-y1)*dy)/comp2:0;
+              t=Math.max(0,Math.min(1,t));
+              return Math.hypot(px-(x1+t*dx),py-(y1+t*dy))<=r;});
+          return filme;
+        }
+        // carimbos de disco ao longo do segmento (rapido mesmo na
+        // diagonal do quadro inteiro, sem varrer a caixa toda)
+        const comprimento=Math.hypot(x2-x1,y2-y1);
+        const passo=Math.max(0.25,Math.min(1,r||0.25));
+        const carimbos=Math.max(1,Math.ceil(comprimento/passo));
+        for(let i=0;i<=carimbos;i++){
+          const cx=x1+(x2-x1)*i/carimbos, cy=y1+(y2-y1)*i/carimbos;
+          pintarArea(filme,cx-r-1,cy-r-1,cx+r+1,cy+r+1,cor,
+            (px,py)=>(px-cx)*(px-cx)+(py-cy)*(py-cy)<=r2);
+        }
+        return filme;}
+      case 'video_retangulo':{const filme=filmeVideo(a[0],linha);
+        const x=numeroVideo(a[1],'x',linha), y=numeroVideo(a[2],'y',linha);
+        const largura=numeroVideo(a[3],'largura',linha);
+        const altura=numeroVideo(a[4],'altura',linha);
+        if(largura<0||altura<0)throw new ErroUM('A largura e a altura do '+
+          'retangulo nao podem ser negativas; recebi '+mostrarValor(a[3])+
+          ' e '+mostrarValor(a[4])+'.',linha);
+        const cor=corVideo(a[5],linha);
+        pintarArea(filme,x,y,x+largura,y+altura,cor,
+          (px,py)=>px>=x&&px<x+largura&&py>=y&&py<y+altura);
+        return filme;}
+      case 'video_quadro':{const filme=filmeVideo(a[0],linha);
+        if(filme.quadros>=VIDEO_QUADROS_MAX)
+          throw new ErroUM('Este video ja tem '+VIDEO_QUADROS_MAX+' quadros, '+
+            'o maximo. Dica: salve com video_salvar(filme, "nome.mp4") e '+
+            'comece outro video se precisar de mais.',linha);
+        filme._ultimoQuadro=filme._pixels.slice();
+        if(host.videoQuadro){
+          if(!filme._hostIniciado){
+            if(host.videoIniciar){
+              const r=await host.videoIniciar(filme.id,filme.largura,
+                filme.altura,filme.fps);
+              conferirHostVideo(r,'comecar a codificar o video',linha);
+            }
+            filme._hostIniciado=true;
+          }
+          const r=await host.videoQuadro(filme.id,
+            base64DeBytes(filme._ultimoQuadro));
+          conferirHostVideo(r,'codificar o quadro '+(filme.quadros+1),linha);
+        }
+        filme.quadros++;
+        return filme.quadros;}
+      case 'video_quadros':{const filme=a[0];
+        if(!filme||typeof filme!=='object'||!filme.__video)
+          throw new ErroUM('Isso nao e um video. Dica: crie com '+
+            'video_novo(720, 720, 30).',linha);
+        return filme.quadros;}
+      case 'video_salvar':{const filme=filmeVideo(a[0],linha);
+        const nome=String(a[1]===undefined?'':a[1]).trim();
+        if(!/\.mp4$/i.test(nome)||nome.replace(/\.mp4$/i,'').trim()==='')
+          throw new ErroUM('O nome do video precisa terminar em .mp4, por '+
+            'exemplo video_salvar(filme, "galaxia.mp4"); recebi "'+nome+'".',linha);
+        if(filme.quadros===0)
+          throw new ErroUM('Este video ainda nao tem nenhum quadro. Dica: '+
+            'desenhe e feche cada quadro com video_quadro(filme) antes de '+
+            'salvar.',linha);
+        if(!host.videoQuadro||!host.videoSalvar)
+          throw new ErroUM('Aqui nao da pra gerar o MP4 de verdade: gerar '+
+            'video precisa do Univerdroid no Android ou da UM no Termux '+
+            'com o ffmpeg instalado. O desenho e os '+filme.quadros+
+            ' quadro(s) foram feitos, mas nenhum arquivo foi criado.',linha);
+        let r;
+        try{r=await host.videoSalvar(filme.id,nome);}
+        catch(e){throw new ErroUM(e.message,linha);}
+        if(r===null||r===undefined||r===false||(r&&r.ok===false))
+          throw new ErroUM((r&&r.erro)||'Nao consegui salvar o video "'+
+            nome+'".',linha);
+        filme._salvo=true;
+        return typeof r==='string'?r:String(r.caminho||nome);}
     }
     throw new ErroUM('Nao conheco a magia "'+nomeBruto+'". Dica: confira o nome no Manual, ou importe a biblioteca dela com importar "nome".',linha);
+  }
+  function conferirHostVideo(r,oQue,linha){
+    if(r===false||(r&&r.ok===false))
+      throw new ErroUM((r&&r.erro)||('Nao consegui '+oQue+'.'),linha);
   }
   function conferirEndereco(end,linha){
     if(/^\s*javascript:/i.test(end))throw new ErroUM('Endereco javascript: nao e aceito por seguranca.',linha);
@@ -1120,6 +1414,8 @@ function criarUM(host){
   // importar + "multiUM" e importar + multiUM, caixa variada; pode vir
   // com o resto do programa na mesma linha
   const RE_IMPORT_MULTI=/^\s*;?\s*(?:importar|import|usar|use)\s*\+\s*(?:"multium"|'multium'|multium)(?=\s|;|$)/i;
+  // importar + "video" e importar + video, caixa variada; idem multiUM
+  const RE_IMPORT_VIDEO=/^\s*;?\s*(?:importar|import|usar|use)\s*\+\s*(?:"v[ií]deo"|'v[ií]deo'|v[ií]deo)(?=\s|;|$)/i;
   function preparar(fonte){
     let linhas=String(fonte).replace(/\r\n?/g,'\n').split('\n');
     // bootstrap pode vir com o resto do programa na mesma linha:
@@ -1141,11 +1437,20 @@ function criarUM(host){
         empurrar('importar + "unispeak"',numero);
         linha=linha.slice(mb[0].length).replace(/^\s*;\s*/,'');
         if(!linha.trim())return;}
-      const mm=linha.match(RE_IMPORT_MULTI);
-      if(mm){ativoMulti=true;multiUMAtivo=true;
-        empurrar('importar + "multiUM"',numero);
-        linha=linha.slice(mm[0].length).replace(/^\s*;\s*/,'');
-        if(!linha.trim())return;}
+      for(;;){
+        const mm=linha.match(RE_IMPORT_MULTI);
+        if(mm){ativoMulti=true;multiUMAtivo=true;
+          empurrar('importar + "multiUM"',numero);
+          linha=linha.slice(mm[0].length).replace(/^\s*;\s*/,'');
+          if(!linha.trim())return;
+          continue;}
+        const mv=linha.match(RE_IMPORT_VIDEO);
+        if(mv){empurrar('importar + "video"',numero);
+          linha=linha.slice(mv[0].length).replace(/^\s*;\s*/,'');
+          if(!linha.trim())return;
+          continue;}
+        break;
+      }
       if(ativo&&linha.trim()&&!/^\s*#/.test(linha))linha=traduzirLinha(linha,mapas,linguaUni);
       const extras=host.palavrasExtras?host.palavrasExtras():null;
       if(extras&&Object.keys(extras).length&&linha.trim()&&!/^\s*(--|#)/.test(linha))
@@ -1163,6 +1468,12 @@ function criarUM(host){
           empurrar('importar + "multiUM"',numero);
           const resto=seg.slice(mi[0].length).replace(/^\s*;\s*/,'');
           if(resto.trim())fila.unshift(...dividirLinha(resto,true,conhecidos));
+          continue;}
+        const mv=seg.match(RE_IMPORT_VIDEO);
+        if(mv){empurrar('importar + "video"',numero);
+          const resto=seg.slice(mv[0].length).replace(/^\s*;\s*/,'');
+          if(resto.trim())
+            fila.unshift(...dividirLinha(resto,ativoMulti,conhecidos));
           continue;}
         if(!ativoMulti){
           const truque=detectarTruqueMulti(seg,conhecidos);
@@ -1189,9 +1500,10 @@ function criarUM(host){
       if(n==='unispeak'){unispeakAtivo=true;importadas.add(chave);return;}
       if(n==='multium'){multiUMAtivo=true;extensoes.add('multium');
         importadas.add(chave);return;}
+      if(n==='video'){extensoes.add('video');importadas.add(chave);return;}
       const fonte=host.lerExtensao?host.lerExtensao(nome):null;
       if(fonte){importadas.add(chave);await executarFonte(fonte);return;}
-      throw new ErroUM('Extensao "'+nome+'" nao encontrada. Oficiais: estilo, servidor, unispeak, multiUM. Propria: coloque em extensoes/'+nome+'.um.',linha);
+      throw new ErroUM('Extensao "'+nome+'" nao encontrada. Oficiais: estilo, servidor, unispeak, multiUM, video. Propria: coloque em extensoes/'+nome+'.um.',linha);
     }
     let fonte=null;
     if(/^https?:\/\//.test(nome)){
@@ -1424,7 +1736,7 @@ function criarUM(host){
     async rodar(fonte){await executarFonte(fonte);},
     async repl(linha){
       const t=linha.trim();
-      if(/^(ajuda|help|ayuda)$/i.test(t)){saida('Escreva UM linha a linha. Exemplos:\n  a "brilho" eh igual a (7)\n  mostrar (brilho)\n  cria uma caixinha chamada "x" com o valor 3\nCom importar + "multiUM" ela aceita variacoes e truques:\n  "chae" eh (7)\n  mostrar (chae)\nComandos: ajuda, caixinhas, sair');return;}
+      if(/^(ajuda|help|ayuda)$/i.test(t)){saida('Escreva UM linha a linha. Exemplos:\n  a "brilho" eh igual a (7)\n  mostrar (brilho)\n  cria uma caixinha chamada "x" com o valor 3\nCom importar + "multiUM" ela aceita variacoes e truques:\n  "chae" eh (7)\n  mostrar (chae)\nCom importar + "video" ela desenha e salva MP4:\n  a "filme" eh igual a (video_novo(720, 720, 30))\n  video_fundo(filme, "#050510")\n  video_circulo(filme, 360, 360, 40, "rosa")\n  video_quadro(filme)\n  video_salvar(filme, "galaxia.mp4")\nComandos: ajuda, caixinhas, sair');return;}
       if(/^(caixinhas|boxes|cajitas)$/i.test(t)){
         if(!globalBoxes.size)saida('(nenhuma caixinha ainda)');
         for(const[nome,b]of globalBoxes)saida(nome+' = '+mostrarValor(b.valor));return;}

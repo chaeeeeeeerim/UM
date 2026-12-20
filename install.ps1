@@ -1,8 +1,8 @@
-# Instalador da University M+ (UM) para Windows (versão 0.6.0)
+# Instalador da University M+ (UM) para Windows (versão 0.7.0)
 #
 # No Windows, a instalação compila a partir do código-fonte com o
 # Rust; os executáveis prontos com SHA-256 são os da release
-# v0.6.0 para Termux/aarch64 e Linux/x86_64 (ver install.sh).
+# v0.7.0 para Termux/aarch64 e Linux/x86_64 (ver install.sh).
 #
 #   powershell -ExecutionPolicy Bypass -File.\install.ps1
 #   powershell -ExecutionPolicy Bypass -File.\install.ps1 -Desinstalar

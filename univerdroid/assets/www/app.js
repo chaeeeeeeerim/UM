@@ -1,7 +1,7 @@
 /* Univerdroid — interface. Ponte Android em window.Android; sem ela
    (navegador comum) usa memoria + fetch, pra testar a interface. */
 'use strict';
-const VERSAO_APP='1.1.0';
+const VERSAO_APP='1.2.0';
 const URL_MANIFESTO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/univerdroid.json';
 const URL_MANUAL_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md';
 const URL_UNISPEAK_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/unispeak.json';
@@ -60,7 +60,7 @@ function mostrarTela(nome){
 
 /* ---------- editor ---------- */
 const codigoEl=$('codigo');
-const PALAVRAS=/\b(multiUM|mostrar|mostra|mostre|se|senão|senao|então|entao|fim|enquanto|repetir|repete|repita|vezes|para cada|magia|devolver|tentar|pegar|importar|adicionar|adicione|mudar|muda|troque|existe|eh igual a|perguntar|pergunta|pergunte|cria|crie|guarda|guarde|sim|nao|nada|parar|continuar|dar erro|show|if|then|else|end|while|magic|return)\b/g;
+const PALAVRAS=/\b(video_novo|video_fundo|video_ponto|video_circulo|video_anel|video_linha|video_retangulo|video_quadro|video_quadros|video_salvar|video|seno|cosseno|tangente|pi|multiUM|mostrar|mostra|mostre|se|senão|senao|então|entao|fim|enquanto|repetir|repete|repita|vezes|para cada|magia|devolver|tentar|pegar|importar|adicionar|adicione|mudar|muda|troque|existe|eh igual a|perguntar|pergunta|pergunte|cria|crie|guarda|guarde|sim|nao|nada|parar|continuar|dar erro|show|if|then|else|end|while|magic|return)\b/g;
 function destacar(){
   let texto=codigoEl.value;
   const linhas=texto.split('\n').length;
@@ -150,6 +150,29 @@ function imprimir(texto,classe){
   div.textContent=texto;saidaEl.appendChild(div);
   saidaEl.scrollTop=saidaEl.scrollHeight;
 }
+function formatarTamanho(bytes){
+  if(!bytes&&bytes!==0)return '?';
+  if(bytes<1024)return bytes+' bytes';
+  if(bytes<1024*1024)return (bytes/1024).toFixed(1).replace('.',',')+' KB';
+  return (bytes/(1024*1024)).toFixed(1).replace('.',',')+' MB';
+}
+function mostrarBotoesVideo(caminhoRelativo){
+  if(!A||!A.videoAbrir)return;
+  const div=document.createElement('div');
+  const abrir=document.createElement('button');abrir.textContent='Abrir video';
+  abrir.addEventListener('click',()=>{
+    const r=JSON.parse(A.videoAbrir(caminhoRelativo));
+    if(!r.ok)imprimir(r.erro||'Nao consegui abrir o video.','erro');
+  });
+  const compartilhar=document.createElement('button');
+  compartilhar.textContent='Compartilhar video';
+  compartilhar.addEventListener('click',()=>{
+    const r=JSON.parse(A.videoCompartilhar(caminhoRelativo));
+    if(!r.ok)imprimir(r.erro||'Nao consegui compartilhar o video.','erro');
+  });
+  div.append(abrir,compartilhar);saidaEl.appendChild(div);
+  saidaEl.scrollTop=saidaEl.scrollHeight;
+}
 function criarHost(){
   return{
     saida:t=>imprimir(t),
@@ -200,7 +223,28 @@ function criarHost(){
       if(!A)return false;
       const ok=A.servidorArquivos(porta,pasta||'programas',visitas);
       atualizarEstadoServidor();return ok;
-    }
+    },
+    ...(A&&A.videoSalvar?{
+      videoIniciar:(id,largura,altura,fps)=>{
+        const r=JSON.parse(A.videoIniciar(id,largura,altura,fps));
+        if(!r.ok)throw new Error(r.erro||'Nao consegui comecar o video.');
+        return true;
+      },
+      videoQuadro:(id,rgbaBase64)=>{
+        const r=JSON.parse(A.videoQuadro(id,rgbaBase64));
+        if(!r.ok)throw new Error(r.erro||'Nao consegui codificar o quadro.');
+        return true;
+      },
+      videoSalvar:(id,nome)=>{
+        const r=JSON.parse(A.videoSalvar(id,nome));
+        if(!r.ok)throw new Error(r.erro||'Nao consegui salvar o video.');
+        imprimir('Video salvo: '+r.caminho+' ('+formatarTamanho(r.tamanho)+
+          (r.quadros?', '+r.quadros+' quadros':'')+')');
+        mostrarBotoesVideo('programas/'+(r.nome||nome));
+        return r.caminho;
+      },
+      videoCancelar:id=>{try{A.videoCancelar(id);}catch(e){} return true;}
+    }:{})
   };
 }
 function caminhoDados(nome){
@@ -261,17 +305,39 @@ function listarArquivos(){
     const item=document.createElement('div');item.className='item';
     item.innerHTML='<div class="info"><div class="nome"></div><div class="detalhe">'+arq.tamanho+' bytes</div></div>';
     item.querySelector('.nome').textContent=arq.nome;
-    const abrir=document.createElement('button');abrir.textContent='Abrir';
+    const ehVideo=arq.nome.toLowerCase().endsWith('.mp4');
+    const abrir=document.createElement('button');
+    abrir.textContent=ehVideo?'Abrir video':'Abrir';
     abrir.addEventListener('click',()=>{
+      if(ehVideo){
+        if(A&&A.videoAbrir){
+          const r=JSON.parse(A.videoAbrir('programas/'+arq.nome));
+          if(!r.ok)alert(r.erro||'Nao consegui abrir o video.');
+        }else alert('Abrir video so no Android.');
+        return;
+      }
       abrirNoEditor(arq.nome,disco.ler('programas/'+arq.nome)||'','programas/'+arq.nome);});
-    const renomear=document.createElement('button');renomear.textContent='Renomear';
-    renomear.addEventListener('click',()=>{
-      const novo=prompt('Novo nome:',arq.nome);
-      if(novo){disco.renomear('programas/'+arq.nome,novo.endsWith('.um')?novo:novo+'.um');listarArquivos();}});
     const apagar=document.createElement('button');apagar.textContent='Apagar';
     apagar.addEventListener('click',()=>{
       if(confirm('Apagar '+arq.nome+'?')){disco.apagar('programas/'+arq.nome);listarArquivos();}});
-    item.append(abrir,renomear,apagar);caixa.appendChild(item);
+    if(ehVideo){
+      const compartilhar=document.createElement('button');
+      compartilhar.textContent='Compartilhar';
+      compartilhar.addEventListener('click',()=>{
+        if(A&&A.videoCompartilhar){
+          const r=JSON.parse(A.videoCompartilhar('programas/'+arq.nome));
+          if(!r.ok)alert(r.erro||'Nao consegui compartilhar o video.');
+        }else alert('Compartilhar video so no Android.');
+      });
+      item.append(abrir,compartilhar,apagar);
+    }else{
+      const renomear=document.createElement('button');renomear.textContent='Renomear';
+      renomear.addEventListener('click',()=>{
+        const novo=prompt('Novo nome:',arq.nome);
+        if(novo){disco.renomear('programas/'+arq.nome,novo.endsWith('.um')?novo:novo+'.um');listarArquivos();}});
+      item.append(abrir,renomear,apagar);
+    }
+    caixa.appendChild(item);
   }
 }
 $('btn-atualizar-arquivos').addEventListener('click',listarArquivos);
@@ -492,10 +558,44 @@ sao corrigidos. Sem importar, um truque reconhecivel da erro
 ensinando a importar, sem executar. A magia \`multiUM_versao()\`
 devolve a versao da extensao depois do import.
 `;
+const SUPLEMENTO_VIDEO=`
+
+---
+
+## Extensao video: desenhar e salvar MP4
+
+Com \`importar + "video"\` (as aspas sao opcionais) o programa desenha
+quadros e salva um MP4 de verdade, codificado no aparelho:
+
+\`\`\`um
+importar + "video"
+a "filme" eh igual a (video_novo(720, 720, 30))
+repetir (180) vezes:
+  video_fundo(filme, "#050510")
+  video_circulo(filme, 360, 360, 40, "rosa")
+  video_ponto(filme, 100, 120, "branco")
+  video_linha(filme, 0, 0, 720, 720, "azul")
+  video_retangulo(filme, 10, 10, 80, 40, "roxo")
+  video_quadro(filme)
+fim
+video_salvar(filme, "galaxia.mp4")
+\`\`\`
+
+Magias: \`video_novo(largura, altura, fps)\`, \`video_fundo\`,
+\`video_ponto\`, \`video_circulo\`, \`video_anel\`, \`video_linha\`,
+\`video_retangulo\`, \`video_quadro\` (fecha o quadro),
+\`video_quadros\` (quantos ja tem) e \`video_salvar\` (devolve o
+caminho). Cores por nome (rosa, azul, branco...) ou hexadecimal
+(#050510, com alfa em #rrggbbaa). Largura e altura pares, de 16 a
+1280; fps de 1 a 60; no maximo 1800 quadros. O arquivo fica na pasta
+programas do app e aparece na tela Arquivos, com abrir e compartilhar.
+Para animar, use seno, cosseno, tangente e pi() (radianos).
+`;
 function renderManual(){
   let texto=manualTexto;
   if(!/UniSpeak/i.test(texto))texto+=SUPLEMENTO_MANUAL;
   if(!/multiUM/i.test(texto))texto+=SUPLEMENTO_MULTIUM;
+  if(!/video_novo/i.test(texto))texto+=SUPLEMENTO_VIDEO;
   $('manual-versao').textContent='UM '+window.UM.VERSAO_UM+' · manual '+manualVersao;
   $('conteudo-manual').innerHTML=markdownParaHtml(texto);
 }
@@ -566,6 +666,7 @@ function mostrarVersoes(){
     ['Manual',manualVersao],
     ['Linguas UniSpeak',unispeakBaixado?'baixadas do GitHub (FR/DE/IT/NL)':'embutidas (FR/DE/IT/NL)'],
     ['Extensao multiUM','embutida (importar + "multiUM")'],
+    ['Extensao video','embutida (importar + "video", MP4 H.264 no aparelho)'],
     ['Catalogo de bibliotecas',catalogo?'baixado do GitHub':'embutido']
   ];
   for(const[nome,valor]of linhas){
@@ -654,6 +755,7 @@ abrirNoEditor('fofura.um',window.BUNDLED.exemplos.fofura||'mostrar ("Oi!")\n');
 imprimir('Univerdroid — terminal da University M+ (UM '+window.UM.VERSAO_UM+')','eco');
 imprimir('Escreva UM linha a linha, ou conversa: cria uma caixinha chamada "brilho" com o valor 7');
 imprimir('Com importar + "multiUM" ela aceita variacoes e truques: "chae" eh (7)');
+imprimir('Com importar + "video" ela desenha e salva MP4: video_novo(720, 720, 30)');
 imprimir('Comandos: ajuda, caixinhas, sair');
 carregarCache();
 renderManual();

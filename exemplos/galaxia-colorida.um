@@ -1,0 +1,107 @@
+# Galáxia colorida: um vídeo MP4 gerado inteiramente pela UM,
+# com a extensão oficial video (importar + "video").
+#
+# Execução no Termux (requer o ffmpeg: pkg install ffmpeg):
+#   um rodar exemplos/galaxia-colorida.um
+# No Univerdroid: abra este exemplo no Editor e toque em Rodar;
+# o arquivo galaxia-colorida.mp4 é salvo na pasta do aplicativo.
+#
+# A galáxia é determinística: cada estrela nasce de uma fórmula com
+# o seu número, sem sorteio, então o vídeo sai igual a cada execução.
+# São 720x720, 30 quadros por segundo, 6 segundos (180 quadros).
+
+importar + "video"
+
+# Parte fracionária: fracao(3.7) devolve 0.7. Serve para espalhar as
+# estrelas sempre nos mesmos lugares, sem depender de sorteio.
+magia fracao("x")
+  devolver (x - piso(x))
+fim
+
+# Um número "embaralhado" entre 0 e 1 a partir de um número inteiro.
+magia espalhar("n")
+  devolver (fracao(seno(n * 127.1) * 43758.5453))
+fim
+
+a "largura" eh igual a (720)
+a "altura" eh igual a (720)
+a "centro_x" eh igual a (largura / 2)
+a "centro_y" eh igual a (altura / 2)
+a "quadros" eh igual a (180)
+
+# Cores das estrelas dos braços, com transparência no fim do hex
+# (#rrggbbaa): rosa, roxo, azul, dourado e branco.
+a "cores" eh igual a (["#ff5d9ecc", "#a86bffcc", "#4da3ffcc", "#ffd166cc", "#ffffffdd"])
+a "cores_nebulosa" eh igual a (["#ff2e8814", "#7b2cbf18", "#2f6fed16", "#ff8fab12"])
+
+a "filme" eh igual a (video_novo(largura, altura, 30))
+
+a "quadro" eh igual a (0)
+enquanto (quadro menor que quadros)
+  # A galáxia gira devagar: uma volta completa ao longo do vídeo,
+  # e o núcleo pulsa com o seno do tempo.
+  a "giro" eh igual a (quadro / quadros * 2 * pi())
+  a "pulso" eh igual a (1 + 0.12 * seno(quadro / 9))
+
+  video_fundo(filme, "#04040f")
+
+  # Estrelas de fundo, piscando cada uma no seu ritmo.
+  a "estrela" eh igual a (1)
+  enquanto (estrela menor ou igual a 160)
+    a "sx" eh igual a (espalhar(estrela * 3 + 1) * largura)
+    a "sy" eh igual a (espalhar(estrela * 3 + 2) * altura)
+    a "brilho" eh igual a (0.35 + 0.65 * absoluto(seno(quadro / 11 + estrela)))
+    se (brilho maior que 0.75) então
+      video_ponto(filme, sx, sy, "#ffffff", 2.4)
+    senão
+      video_ponto(filme, sx, sy, "#9db4ff99", 1.6)
+    fim
+    mudar "estrela" para (estrela + 1)
+  fim
+
+  # Nebulosa: nuvens grandes e bem transparentes ao longo dos braços.
+  a "nuvem" eh igual a (1)
+  enquanto (nuvem menor ou igual a 60)
+    a "distancia" eh igual a (30 + espalhar(nuvem * 7 + 3) * 300)
+    a "braco" eh igual a (nuvem % 3)
+    a "angulo" eh igual a (braco * 2 * pi() / 3 + distancia * 0.011 - giro + (espalhar(nuvem * 7 + 4) - 0.5) * 0.7)
+    a "nx" eh igual a (centro_x + cosseno(angulo) * distancia)
+    a "ny" eh igual a (centro_y + seno(angulo) * distancia * 0.82)
+    video_circulo(filme, nx, ny, 26 + espalhar(nuvem * 7 + 5) * 46, cores_nebulosa[(nuvem % 4) + 1])
+    mudar "nuvem" para (nuvem + 1)
+  fim
+
+  # Estrelas dos três braços espirais.
+  a "i" eh igual a (1)
+  enquanto (i menor ou igual a 1300)
+    a "sorte" eh igual a (espalhar(i * 5 + 1))
+    a "distancia" eh igual a (18 + potencia(sorte, 0.62) * 322)
+    a "braco" eh igual a (i % 3)
+    a "espalhamento" eh igual a ((espalhar(i * 5 + 2) - 0.5) * (0.16 + distancia / 900))
+    a "angulo" eh igual a (braco * 2 * pi() / 3 + distancia * 0.011 - giro + espalhamento)
+    a "x" eh igual a (centro_x + cosseno(angulo) * distancia)
+    a "y" eh igual a (centro_y + seno(angulo) * distancia * 0.82)
+    a "tamanho" eh igual a (1.4 + espalhar(i * 5 + 3) * 2.8)
+    se (distancia menor que 70) então
+      video_ponto(filme, x, y, "#ffe9c9dd", tamanho)
+    senão
+      video_ponto(filme, x, y, cores[(i % 5) + 1], tamanho)
+    fim
+    mudar "i" para (i + 1)
+  fim
+
+  # Núcleo brilhante: camadas transparentes, da maior para a menor.
+  video_circulo(filme, centro_x, centro_y, 118 * pulso, "#ff8fab14")
+  video_circulo(filme, centro_x, centro_y, 82 * pulso, "#ffb3c633")
+  video_circulo(filme, centro_x, centro_y, 54 * pulso, "#ffd6a555")
+  video_circulo(filme, centro_x, centro_y, 34 * pulso, "#ffe9c988")
+  video_circulo(filme, centro_x, centro_y, 19 * pulso, "#fff3d6cc")
+  video_circulo(filme, centro_x, centro_y, 9 * pulso, "#ffffff")
+
+  video_quadro(filme)
+  mudar "quadro" para (quadro + 1)
+fim
+
+a "caminho" eh igual a (video_salvar(filme, "galaxia-colorida.mp4"))
+mostrar ("Galáxia pronta: " + caminho)
+mostrar ("Quadros: " + texto(video_quadros(filme)))

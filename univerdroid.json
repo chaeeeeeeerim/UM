@@ -1,17 +1,17 @@
 {
   "_formato": "Manifesto do Univerdroid, o aplicativo Android da University M+ (UM). O aplicativo baixa este arquivo do repositório oficial para saber qual é a versão atual da UM, onde estão o APK, o manual, as bibliotecas, as extensões, os exemplos, o mapa da UniSpeakEngine e o catálogo, e se adaptar às novidades. Todas as URLs raw apontam para a branch main do repositório chaeeeeeeerim/UM. Os campos sha256 permitem conferir a integridade de cada arquivo baixado antes de utilizá-lo.",
-  "versao_um": "0.6.0",
-  "versao_app_minima": "1.1.0",
-  "nucleo_minimo": "0.6.0",
-  "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa, a UniSpeakEngine e a extensão multiUM (variações de escrita e truques rápidos). Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
-  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.6.0",
-  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk",
+  "versao_um": "0.7.0",
+  "versao_app_minima": "1.2.0",
+  "nucleo_minimo": "0.7.0",
+  "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa, a UniSpeakEngine, a extensão multiUM (variações de escrita e truques rápidos), a extensão video (desenhar quadros e gerar MP4 H.264 de verdade no aparelho) e as utilidades seno, cosseno, tangente e pi(). Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
+  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.7.0",
+  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.7.0/Univerdroid.apk",
   "manual": {
     "nome": "dicionary.md",
-    "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural, UniSpeakEngine e multiUM.",
+    "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural, UniSpeakEngine, multiUM e a extensão video.",
     "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md",
-    "versao": "0.6.0",
-    "sha256": "90136d1679eb03fd2eb789a6825cc223c2427f8c6e2e5d3a7a9a72fe0c8f7f06"
+    "versao": "0.7.0",
+    "sha256": "a177c46384d8cfd4968dbd68f0627564c43714e60431905af2c7bbafc7a57e03"
   },
   "bibliotecas_oficiais": [
     {
@@ -56,6 +56,11 @@
       "nome": "multiUM",
       "descricao": "Variações de escrita validadas (oie, por favor, valeu, e/é como eh, igual/igual a, acento faltando ou sobrando, verbos como mostre/crie/troque e erro leve de digitação em palavra-chave longa) e truques rápidos (\"chae\" eh (7), mostrar chae, comandos ligados com e, expressão solta), normalizados para a forma canônica fora de aspas. Magias multiUM_versao() e multiUM_normalizar(texto) depois do import.",
       "importacao": "importar + \"multiUM\""
+    },
+    {
+      "nome": "video",
+      "descricao": "Desenhar quadros (fundo, ponto, círculo, anel, linha e retângulo, com cores nomeadas em português e hexadecimais com transparência) e gerar um arquivo MP4 H.264 de verdade: no Univerdroid pelo MediaCodec e MediaMuxer do Android, salvo na pasta do aplicativo; no Termux pelo ffmpeg do sistema.",
+      "importacao": "importar + \"video\""
     }
   ],
   "exemplos": [
@@ -94,6 +99,12 @@
       "descricao": "Primeiro programa da linguagem; produz a saída 1000.",
       "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/fofura.um",
       "sha256": "caec39ad91dd82e68e418c93df339a2802537bb79fe9ce244b7eccd895cc482b"
+    },
+    {
+      "nome": "galaxia-colorida",
+      "descricao": "Galáxia espiral colorida girando (720x720, 30 fps, 180 quadros), desenhada quadro a quadro com a extensão video e salva como galaxia-colorida.mp4. A mesma galáxia a cada execução.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/galaxia-colorida.um",
+      "sha256": "32a322b172412ecbbf0abcd858c4f8ecc4cd9cc43bec1e4c577a1f0eb298a9f9"
     },
     {
       "nome": "jogo-do-numero",
@@ -220,11 +231,11 @@
   "atualizado_em": "2026-12-20",
   "apk": {
     "nome": "Univerdroid.apk",
-    "versao": "1.1.0",
+    "versao": "1.2.0",
     "pacote": "com.chaeeeeeeerim.univerdroid",
-    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk",
-    "sha256": "1ca572bb5fdaf393460e7c346206b047807afcc7c9f2d9f60c227ee482749159",
-    "tamanho_bytes": 185979,
-    "descricao": "Aplicativo Android oficial da University M+ (UM) 1.1.0, com o núcleo UM 0.6.0 e a extensão multiUM: editor, terminal, arquivos .um, bibliotecas, conversor Python, manual e atualizações pelo manifesto."
+    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.7.0/Univerdroid.apk",
+    "sha256": "453ae3205fc575d2abb6f1a4268e63de997821584cccb9fa24edf0cf7b652311",
+    "tamanho_bytes": 202363,
+    "descricao": "Aplicativo Android oficial da University M+ (UM) 1.2.0, com o núcleo UM 0.7.0 e as extensões multiUM e video: editor, terminal, arquivos .um, bibliotecas, conversor Python, manual, geração de MP4 H.264 no aparelho e atualizações pelo manifesto."
   }
 }

@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.6.0";
+pub const VERSAO: &str = "0.7.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -2925,7 +2925,7 @@ pub fn unispeak_linguas_disponiveis() -> Vec<String> {
 //   apresenta as opcoes em portugues, sem adivinhar.
 
 /// Versao da extensao multiUM, devolvida por multiUM_versao().
-pub const MULTI_UM_VERSAO: &str = "0.6.0";
+pub const MULTI_UM_VERSAO: &str = "0.7.0";
 
 const SAUDACOES_MULTI: &[&str] = &["oi", "oie", "ola", "eae", "ei", "opa"];
 const VERBOS_COMANDO_MULTI: &[&str] = &[
@@ -5100,6 +5100,10 @@ pub struct Interpretador {
     unispeak_ativo: bool,
     /// Verdadeiro depois de importar + "multiUM" nesta sessao.
     multi_um_ativo: bool,
+    /// Filmes da extensao video, por id (o valor na UM e um mapa com
+    /// _um_tipo="video" e o id; as operacoes de desenho ficam aqui).
+    filmes: HashMap<u64, FilmeVideo>,
+    proximo_filme: u64,
     semente: u64,
     pub ultima_expressao: Option<Valor>,
 }
@@ -5125,6 +5129,8 @@ impl Interpretador {
             profundidade: 0,
             unispeak_ativo: false,
             multi_um_ativo: false,
+            filmes: HashMap::new(),
+            proximo_filme: 1,
             semente,
             ultima_expressao: None,
         }
@@ -5982,7 +5988,7 @@ impl Interpretador {
                 "categorias de importação: biblioteca oficial ({}), com importar \"discord\"; \
                  biblioteca própria, como arquivo bibliotecas/{}.um ao lado do programa ou em ~/.um/bibliotecas; \
                  biblioteca da internet, com importar \"https://exemplo.com/{}.um\"; \
-                 extensão oficial, com importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\" ou importar + \"multiUM\". \
+                 extensão oficial, com importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\", importar + \"multiUM\" ou importar + \"video\". \
                  Veja a lista com: um bibliotecas",
                 nomes_bibliotecas_oficiais(),
                 nome,
@@ -6022,7 +6028,8 @@ impl Interpretador {
         self.executar_fonte_importada(chave, &fonte, pasta)
     }
 
-    /// importar + "nome" — extensao. As oficiais (estilo, servidor) sao
+    /// importar + "nome" — extensao. As oficiais (estilo, servidor,
+    /// unispeak, multiUM, video) sao
     /// nativas do nucleo e so destravam suas magias depois deste import.
     /// Extensão própria: arquivo extensoes/<nome>.um escrito em UM.
     fn carregar_extensao(&mut self, nome: &str, linha: usize) -> Resultado<()> {
@@ -6044,8 +6051,9 @@ impl Interpretador {
                 .com_dica(format!(
                     "extensões oficiais: importar + \"estilo\" (páginas com HTML e CSS misturados), \
                      importar + \"servidor\" (localhost e servidores locais), \
-                     importar + \"unispeak\" (outras línguas) e \
-                     importar + \"multiUM\" (variações de escrita e truques rápidos). \
+                     importar + \"unispeak\" (outras línguas), \
+                     importar + \"multiUM\" (variações de escrita e truques rápidos) e \
+                     importar + \"video\" (filmes e animações em MP4). \
                      Extensão própria: crie o arquivo extensoes/{}.um ao lado do programa ou em ~/.um/extensoes. \
                      Biblioteca comum importa sem o sinal de mais: importar \"discord\"",
                     nome
@@ -6087,6 +6095,7 @@ fn extensao_oficial(nome: &str) -> Option<&'static str> {
         }
         "unispeak" => Some("unispeak"),
         "multium" | "multi_um" => Some("multiUM"),
+        "video" => Some("video"),
         _ => None,
     }
 }
@@ -6104,6 +6113,9 @@ fn extensao_da_magia(canonica: &str) -> Option<&'static str> {
             Some("unispeak")
         }
         "multium_versao" | "multium_normalizar" => Some("multiUM"),
+        "video_novo" | "video_fundo" | "video_ponto" | "video_circulo" | "video_anel"
+        | "video_linha" | "video_retangulo" | "video_quadro" | "video_quadros"
+        | "video_salvar" => Some("video"),
         _ => None,
     }
 }
@@ -6352,6 +6364,9 @@ fn alias_utilidade(chave: &str) -> &str {
         "sqrt" | "root" => "raiz",
         "power" => "potencia",
         "abs" => "absoluto",
+        "sin" => "seno",
+        "cos" | "coseno" => "cosseno",
+        "tan" => "tangente",
         "floor" => "piso",
         "ceil" | "ceiling" | "techo" => "teto",
         "min" => "menor",
@@ -6413,6 +6428,17 @@ fn alias_utilidade(chave: &str) -> &str {
         "multi_um_normalizar" | "multium_normalize" | "multi_um_normalize" => {
             "multium_normalizar"
         }
+        // extensao video (importar + "video")
+        "video_new" | "nuevo_video" => "video_novo",
+        "video_background" | "video_fondo" => "video_fundo",
+        "video_dot" | "video_punto" => "video_ponto",
+        "video_circle" | "video_circulo" => "video_circulo",
+        "video_ring" | "video_anillo" => "video_anel",
+        "video_line" | "video_linea" => "video_linha",
+        "video_rectangle" | "video_rectangulo" => "video_retangulo",
+        "video_frame" | "video_cuadro" => "video_quadro",
+        "video_frames" | "video_cuadros" => "video_quadros",
+        "video_save" | "guardar_video" => "video_salvar",
         outra => outra,
     }
 }
@@ -6862,6 +6888,20 @@ impl Interpretador {
                 falta(1)?;
                 Ok(Valor::Numero(arg_numero(&args, 0, nome, linha)?.abs()))
             }
+            // trigonometria em radianos (sempre disponivel, sem extensao)
+            "seno" => {
+                falta(1)?;
+                Ok(Valor::Numero(arg_numero(&args, 0, nome, linha)?.sin()))
+            }
+            "cosseno" => {
+                falta(1)?;
+                Ok(Valor::Numero(arg_numero(&args, 0, nome, linha)?.cos()))
+            }
+            "tangente" => {
+                falta(1)?;
+                Ok(Valor::Numero(arg_numero(&args, 0, nome, linha)?.tan()))
+            }
+            "pi" => Ok(Valor::Numero(std::f64::consts::PI)),
             "piso" => {
                 falta(1)?;
                 Ok(Valor::Numero(arg_numero(&args, 0, nome, linha)?.floor()))
@@ -7371,6 +7411,12 @@ impl Interpretador {
                     &arg_texto(&args, 0, nome, linha)?,
                     linha,
                 )?))
+            }
+            // ---- extensao video (importar + "video") ----
+            "video_novo" | "video_fundo" | "video_ponto" | "video_circulo"
+            | "video_anel" | "video_linha" | "video_retangulo" | "video_quadro"
+            | "video_quadros" | "video_salvar" => {
+                self.chamar_video(chave, nome, args, linha)
             }
             // ---- extensao servidor (importar + "servidor") ----
             "servidor_ligar" => {
@@ -8008,6 +8054,792 @@ fn traduzir_cores_no_valor(valor: &str) -> String {
         .map(|parte| cor_nomeada(parte).map(|h| h.to_string()).unwrap_or_else(|| parte.to_string()))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+
+// ---------------------------------------------------------------- extensao video
+//
+// importar + "video": filmes e animacoes quadro a quadro. A pessoa cria o
+// filme com video_novo(largura, altura, fps), desenha no quadro atual
+// (fundo, ponto, circulo, anel, linha, retangulo), fecha o quadro com
+// video_quadro(filme) e salva em MP4 com video_salvar(filme, "nome.mp4").
+// O quadro comeca preto e as coordenadas fora do quadro sao cortadas.
+//
+// Para nao guardar quadros crus na memoria (um filme grande passaria de
+// centenas de MB), guardam-se somente as operacoes de desenho de cada
+// quadro; a renderizacao acontece na hora de salvar, em fluxo para o
+// ffmpeg do sistema, que codifica H.264 (no Termux: pkg install ffmpeg).
+// Sem ffmpeg, video_salvar da erro claro em portugues, sem fingir que
+// salvou e sem deixar arquivo vazio.
+
+/// Limites da extensao video, sempre com erro em portugues e orientacao.
+const VIDEO_DIMENSAO_MINIMA: u32 = 16;
+const VIDEO_DIMENSAO_MAXIMA: u32 = 1280;
+const VIDEO_FPS_MAXIMO: u32 = 60;
+const VIDEO_QUADROS_MAXIMOS: usize = 1800;
+const VIDEO_OPERACOES_MAXIMAS: usize = 3_000_000;
+
+/// Cor com canal alfa, para mistura sobre o quadro (alpha blend).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct CorRgba {
+    r: u8,
+    g: u8,
+    b: u8,
+    a: u8,
+}
+
+/// Uma operacao de desenho guardada para renderizar depois.
+#[derive(Clone, Copy, Debug)]
+enum OpVideo {
+    Fundo(CorRgba),
+    Ponto { x: f64, y: f64, cor: CorRgba, tamanho: f64 },
+    Circulo { x: f64, y: f64, raio: f64, cor: CorRgba },
+    Anel { x: f64, y: f64, raio: f64, cor: CorRgba, grossura: f64 },
+    Linha { x1: f64, y1: f64, x2: f64, y2: f64, cor: CorRgba, grossura: f64 },
+    Retangulo { x: f64, y: f64, largura: f64, altura: f64, cor: CorRgba },
+}
+
+/// O filme guardado no interpretador: dimensoes, quadros ja fechados e o
+/// quadro atual em desenho, todos como listas de operacoes.
+struct FilmeVideo {
+    largura: u32,
+    altura: u32,
+    fps: u32,
+    quadros: Vec<Vec<OpVideo>>,
+    atual: Vec<OpVideo>,
+    total_operacoes: usize,
+}
+
+impl FilmeVideo {
+    fn adicionar_operacao(&mut self, operacao: OpVideo, linha: usize) -> Resultado<()> {
+        if self.total_operacoes >= VIDEO_OPERACOES_MAXIMAS {
+            return Err(Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!(
+                        "o filme atingiu o limite de {} operações de desenho",
+                        VIDEO_OPERACOES_MAXIMAS
+                    ),
+                )
+                .com_dica(
+                    "este limite protege a memória do aparelho; desenhe menos formas por quadro ou divida o filme em partes menores",
+                ),
+            ));
+        }
+        self.total_operacoes += 1;
+        self.atual.push(operacao);
+        Ok(())
+    }
+
+    fn fechar_quadro(&mut self, linha: usize) -> Resultado<()> {
+        if self.quadros.len() >= VIDEO_QUADROS_MAXIMOS {
+            return Err(Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!(
+                        "o filme atingiu o limite de {} quadros",
+                        VIDEO_QUADROS_MAXIMOS
+                    ),
+                )
+                .com_dica(
+                    "este limite protege a memória do aparelho; salve este filme com video_salvar e comece outro com video_novo, ou reduza o fps",
+                ),
+            ));
+        }
+        let quadro = std::mem::take(&mut self.atual);
+        self.quadros.push(quadro);
+        Ok(())
+    }
+}
+
+/// Cor da extensao video: nomeada em portugues (as mesmas da extensao
+/// estilo, com formas em ingles e espanhol), "transparente" (alfa zero) ou
+/// hex #rgb, #rrggbb e #rrggbbaa. Cor invalida e erro em portugues.
+fn cor_rgba(texto: &str, linha: usize) -> Resultado<CorRgba> {
+    let limpo = texto.trim();
+    let erro = || {
+        Falha::Erro(
+            ErroUm::novo(linha, format!("cor não reconhecida: \"{}\"", texto)).com_dica(
+                "cores nomeadas: rosa, rosa_claro, rosa_choque, vermelho, azul, azul_claro, \
+                 verde, amarelo, roxo, laranja, marrom, dourado, preto, branco, cinza, \
+                 transparente; ou escreva o hex: \"#f00\", \"#ff2e88\" ou \"#ff2e8880\" \
+                 (o último par é a transparência)",
+            ),
+        )
+    };
+    if let Some(hex) = cor_nomeada(limpo) {
+        if hex == "transparent" {
+            return Ok(CorRgba { r: 0, g: 0, b: 0, a: 0 });
+        }
+        return cor_rgba(hex, linha);
+    }
+    let digitos = match limpo.strip_prefix('#') {
+        Some(resto)
+            if [3, 6, 8].contains(&resto.len())
+                && resto.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            resto
+        }
+        _ => return Err(erro()),
+    };
+    let par = |inicio: usize| -> u8 {
+        u8::from_str_radix(&digitos[inicio..inicio + 2], 16).unwrap_or(0)
+    };
+    let dobro = |pos: usize| -> u8 {
+        let d = u8::from_str_radix(&digitos[pos..pos + 1], 16).unwrap_or(0);
+        d * 16 + d
+    };
+    Ok(match digitos.len() {
+        3 => CorRgba { r: dobro(0), g: dobro(1), b: dobro(2), a: 255 },
+        6 => CorRgba { r: par(0), g: par(2), b: par(4), a: 255 },
+        _ => CorRgba { r: par(0), g: par(2), b: par(4), a: par(6) },
+    })
+}
+
+/// Mistura a cor sobre um pixel do quadro (src sobre dst, pelo alfa).
+fn pintar_pixel(quadro: &mut [u8], largura: u32, altura: u32, x: i64, y: i64, cor: CorRgba) {
+    if cor.a == 0 || x < 0 || y < 0 || x >= largura as i64 || y >= altura as i64 {
+        return;
+    }
+    let pos = ((y as usize) * (largura as usize) + (x as usize)) * 3;
+    if cor.a == 255 {
+        quadro[pos] = cor.r;
+        quadro[pos + 1] = cor.g;
+        quadro[pos + 2] = cor.b;
+        return;
+    }
+    let alfa = cor.a as u32;
+    let resto = 255 - alfa;
+    for (canal, valor) in [(0usize, cor.r), (1, cor.g), (2, cor.b)] {
+        let atual = quadro[pos + canal] as u32;
+        quadro[pos + canal] = ((valor as u32 * alfa + atual * resto + 127) / 255) as u8;
+    }
+}
+
+/// Varre a caixa ao redor de um circulo (preenchido ou anel), cortada
+/// pelos limites do quadro, pintando os pixels cuja distancia ao centro
+/// satisfaz a condicao.
+fn pintar_circulo(
+    quadro: &mut [u8],
+    largura: u32,
+    altura: u32,
+    x: f64,
+    y: f64,
+    raio: f64,
+    cor: CorRgba,
+    anel_grossura: Option<f64>,
+) {
+    let alcance = raio + anel_grossura.map(|g| g / 2.0).unwrap_or(0.0);
+    let x_min = ((x - alcance).floor() as i64).max(0);
+    let x_max = ((x + alcance).ceil() as i64).min(largura as i64 - 1);
+    let y_min = ((y - alcance).floor() as i64).max(0);
+    let y_max = ((y + alcance).ceil() as i64).min(altura as i64 - 1);
+    if x_min > x_max || y_min > y_max {
+        return;
+    }
+    // Distancias ao quadrado, sem raiz: o circulo preenchido aceita ate
+    // raio^2; o anel aceita a faixa entre (raio-grossura/2)^2 e
+    // (raio+grossura/2)^2.
+    let (minimo2, maximo2) = match anel_grossura {
+        Some(grossura) => {
+            let interno = raio - grossura / 2.0;
+            (
+                if interno > 0.0 { interno * interno } else { 0.0 },
+                (raio + grossura / 2.0).powi(2),
+            )
+        }
+        None => (0.0, raio * raio),
+    };
+    for py in y_min..=y_max {
+        let dy2 = (py as f64 - y).powi(2);
+        for px in x_min..=x_max {
+            let distancia2 = (px as f64 - x).powi(2) + dy2;
+            if distancia2 >= minimo2 && distancia2 <= maximo2 {
+                pintar_pixel(quadro, largura, altura, px, py, cor);
+            }
+        }
+    }
+}
+
+/// Recorta o segmento pela area do quadro (com margem da grossura), para
+/// coordenadas muito distantes nao gerarem amostragem sem fim.
+fn recortar_segmento(
+    x1: f64,
+    y1: f64,
+    x2: f64,
+    y2: f64,
+    largura: u32,
+    altura: u32,
+    margem: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    let (min_x, min_y) = (-margem, -margem);
+    let (max_x, max_y) = (largura as f64 - 1.0 + margem, altura as f64 - 1.0 + margem);
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    let (mut inicio, mut fim) = (0.0f64, 1.0f64);
+    // Liang-Barsky: cada borda estreita o trecho visivel do segmento.
+    for (p, q) in [
+        (-dx, x1 - min_x),
+        (dx, max_x - x1),
+        (-dy, y1 - min_y),
+        (dy, max_y - y1),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let t = q / p;
+            if p < 0.0 {
+                if t > fim {
+                    return None;
+                }
+                inicio = inicio.max(t);
+            } else {
+                if t < inicio {
+                    return None;
+                }
+                fim = fim.min(t);
+            }
+        }
+    }
+    Some((
+        x1 + dx * inicio,
+        y1 + dy * inicio,
+        x1 + dx * fim,
+        y1 + dy * fim,
+    ))
+}
+
+/// Renderiza um quadro (lista de operacoes) no buffer RGB reutilizado.
+/// O quadro comeca preto; video_fundo preenche a partir do seu ponto na
+/// sequencia de operacoes.
+fn renderizar_quadro_video(
+    filme: &FilmeVideo,
+    operacoes: &[OpVideo],
+    quadro: &mut Vec<u8>,
+) {
+    quadro.clear();
+    quadro.resize((filme.largura as usize) * (filme.altura as usize) * 3, 0);
+    for operacao in operacoes {
+        match *operacao {
+            OpVideo::Fundo(cor) => {
+                if cor.a == 255 {
+                    for pixel in quadro.chunks_exact_mut(3) {
+                        pixel[0] = cor.r;
+                        pixel[1] = cor.g;
+                        pixel[2] = cor.b;
+                    }
+                } else if cor.a > 0 {
+                    for y in 0..filme.altura as i64 {
+                        for x in 0..filme.largura as i64 {
+                            pintar_pixel(quadro, filme.largura, filme.altura, x, y, cor);
+                        }
+                    }
+                }
+            }
+            OpVideo::Ponto { x, y, cor, tamanho } => {
+                pintar_circulo(quadro, filme.largura, filme.altura, x, y, tamanho / 2.0, cor, None);
+            }
+            OpVideo::Circulo { x, y, raio, cor } => {
+                pintar_circulo(quadro, filme.largura, filme.altura, x, y, raio, cor, None);
+            }
+            OpVideo::Anel { x, y, raio, cor, grossura } => {
+                pintar_circulo(
+                    quadro,
+                    filme.largura,
+                    filme.altura,
+                    x,
+                    y,
+                    raio,
+                    cor,
+                    Some(grossura),
+                );
+            }
+            OpVideo::Linha { x1, y1, x2, y2, cor, grossura } => {
+                let raio = grossura / 2.0;
+                if let Some((ax, ay, bx, by)) =
+                    recortar_segmento(x1, y1, x2, y2, filme.largura, filme.altura, raio + 1.0)
+                {
+                    let comprimento = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
+                    let passos = (comprimento / 0.25).ceil().max(1.0) as usize;
+                    for passo in 0..=passos {
+                        let t = passo as f64 / passos as f64;
+                        pintar_circulo(
+                            quadro,
+                            filme.largura,
+                            filme.altura,
+                            ax + (bx - ax) * t,
+                            ay + (by - ay) * t,
+                            raio,
+                            cor,
+                            None,
+                        );
+                    }
+                }
+            }
+            OpVideo::Retangulo { x, y, largura, altura, cor } => {
+                let x_min = (x.ceil() as i64).max(0);
+                let x_max = ((x + largura).ceil() as i64 - 1).min(filme.largura as i64 - 1);
+                let y_min = (y.ceil() as i64).max(0);
+                let y_max = ((y + altura).ceil() as i64 - 1).min(filme.altura as i64 - 1);
+                for py in y_min..=y_max {
+                    for px in x_min..=x_max {
+                        if (px as f64) >= x
+                            && (px as f64) < x + largura
+                            && (py as f64) >= y
+                            && (py as f64) < y + altura
+                        {
+                            pintar_pixel(quadro, filme.largura, filme.altura, px, py, cor);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Codifica o filme em MP4 H.264 chamando o ffmpeg do sistema, escrevendo
+/// os quadros renderizados um a um no stdin dele (rawvideo rgb24). O
+/// stderr e drenado por uma linha de execucao separada, para o ffmpeg
+/// nunca travar esperando leitura enquanto escrevemos.
+fn salvar_mp4_com_ffmpeg(
+    programa: &str,
+    filme: &FilmeVideo,
+    destino: &Path,
+    linha: usize,
+) -> Resultado<()> {
+    let mut comando = std::process::Command::new(programa);
+    comando
+        .args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(["-f", "rawvideo", "-pix_fmt", "rgb24"])
+        .arg("-s")
+        .arg(format!("{}x{}", filme.largura, filme.altura))
+        .arg("-r")
+        .arg(filme.fps.to_string())
+        .args(["-i", "-"])
+        .args(["-an", "-c:v", "libx264", "-pix_fmt", "yuv420p"])
+        .arg("-r")
+        .arg(filme.fps.to_string())
+        .args(["-movflags", "+faststart"])
+        .arg(destino)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let mut filho = comando.spawn().map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    "para salvar o filme em MP4, a UM requer o ffmpeg, que não está instalado; nenhum arquivo foi salvo",
+                )
+                .com_dica(
+                    "no Termux: pkg install ffmpeg; no Linux: instale o pacote ffmpeg; depois execute o programa novamente",
+                ),
+            )
+        } else {
+            Falha::erro(
+                linha,
+                format!("não foi possível executar o ffmpeg: {}", e),
+            )
+        }
+    })?;
+    let mut leitor_erro = filho.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut texto = String::new();
+            let _ = stderr.read_to_string(&mut texto);
+            texto
+        })
+    });
+    let mut erro_escrita: Option<std::io::Error> = None;
+    if let Some(mut entrada) = filho.stdin.take() {
+        let mut quadro: Vec<u8> = Vec::new();
+        for operacoes in &filme.quadros {
+            renderizar_quadro_video(filme, operacoes, &mut quadro);
+            if let Err(e) = entrada.write_all(&quadro) {
+                erro_escrita = Some(e);
+                break;
+            }
+        }
+        // Fecha o stdin para o ffmpeg concluir o arquivo.
+        drop(entrada);
+    }
+    let status = filho.wait();
+    let detalhe = leitor_erro
+        .take()
+        .and_then(|leitor| leitor.join().ok())
+        .unwrap_or_default();
+    let detalhe = detalhe.trim();
+    let falhou = match &status {
+        Ok(status) => !status.success(),
+        Err(_) => true,
+    };
+    if falhou || erro_escrita.is_some() {
+        // Nao deixa arquivo parcial fingindo ser o filme salvo.
+        let _ = std::fs::remove_file(destino);
+        let mut mensagem = "o ffmpeg não conseguiu codificar o filme em MP4".to_string();
+        if !detalhe.is_empty() {
+            mensagem.push_str(&format!(": {}", detalhe));
+        } else if let Some(e) = &erro_escrita {
+            mensagem.push_str(&format!(": {}", e));
+        } else if let Err(e) = &status {
+            mensagem.push_str(&format!(": {}", e));
+        }
+        return Err(Falha::Erro(
+            ErroUm::novo(linha, mensagem).com_dica(
+                "verifique se o ffmpeg esta instalado e atualizado (no Termux: pkg install ffmpeg) e se a pasta de destino permite gravação",
+            ),
+        ));
+    }
+    match std::fs::metadata(destino) {
+        Ok(meta) if meta.len() > 0 => Ok(()),
+        _ => {
+            let _ = std::fs::remove_file(destino);
+            Err(Falha::erro(
+                linha,
+                "o ffmpeg terminou sem gerar o arquivo MP4; nenhum arquivo foi salvo",
+            ))
+        }
+    }
+}
+
+impl Interpretador {
+    /// Id do filme guardado no mapa da UM, com erro ensinando a criacao.
+    fn id_do_filme(&self, valor: &Valor, nome: &str, linha: usize) -> Resultado<u64> {
+        if !eh_do_tipo(valor, "video") {
+            return Err(Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!("{} requer um filme criado com video_novo(...)", nome),
+                )
+                .com_dica(
+                    "assim: importar + \"video\" e depois a \"filme\" eh igual a (video_novo(720, 720, 30))",
+                ),
+            ));
+        }
+        match campo_valor(valor, "id") {
+            Some(Valor::Numero(id)) if self.filmes.contains_key(&(id as u64)) => Ok(id as u64),
+            _ => Err(Falha::erro(
+                linha,
+                format!(
+                    "{}: este filme não existe mais nesta sessão; crie outro com video_novo(...)",
+                    nome
+                ),
+            )),
+        }
+    }
+
+    /// Numero finito de um parametro de desenho (coordenada ou medida).
+    fn numero_video(
+        &self,
+        args: &[Valor],
+        pos: usize,
+        nome: &str,
+        linha: usize,
+    ) -> Resultado<f64> {
+        let numero = arg_numero(args, pos, nome, linha)?;
+        if !numero.is_finite() {
+            return Err(Falha::erro(
+                linha,
+                format!(
+                    "{} requer números finitos no parâmetro {}; coordenadas fora do quadro são cortadas, mas não podem ser infinitas",
+                    nome,
+                    pos + 1
+                ),
+            ));
+        }
+        Ok(numero)
+    }
+
+    /// Medida de desenho (raio, tamanho, grossura, largura do retangulo):
+    /// finita e nunca negativa.
+    fn medida_video(
+        &self,
+        args: &[Valor],
+        pos: usize,
+        nome: &str,
+        rotulo: &str,
+        linha: usize,
+    ) -> Resultado<f64> {
+        let medida = self.numero_video(args, pos, nome, linha)?;
+        if medida < 0.0 {
+            return Err(Falha::Erro(
+                ErroUm::novo(
+                    linha,
+                    format!("{}: {} não pode ser menor que zero ({})", nome, rotulo, fmt_numero(medida)),
+                )
+                .com_dica(format!(
+                    "use zero ou um número positivo para {}; por exemplo, {}",
+                    rotulo,
+                    match nome {
+                        "video_circulo" | "video_anel" => "video_circulo(filme, 100, 100, 40, \"rosa\")",
+                        "video_ponto" => "video_ponto(filme, 100, 100, \"rosa\", 6)",
+                        "video_linha" => "video_linha(filme, 10, 10, 200, 200, \"azul\", 4)",
+                        _ => "video_retangulo(filme, 10, 10, 80, 50, \"verde\")",
+                    }
+                )),
+            ));
+        }
+        Ok(medida)
+    }
+
+    /// Magias da extensao video (importar + "video").
+    fn chamar_video(
+        &mut self,
+        chave: &str,
+        nome: &str,
+        args: Vec<Valor>,
+        linha: usize,
+    ) -> Resultado<Valor> {
+        let falta = |quantos: usize, exemplo: &str| -> Resultado<()> {
+            if args.len() < quantos {
+                Err(Falha::Erro(
+                    ErroUm::novo(
+                        linha,
+                        format!("{} espera {} parâmetro(s)", nome, quantos),
+                    )
+                    .com_dica(format!("assim: {}", exemplo)),
+                ))
+            } else {
+                Ok(())
+            }
+        };
+        match chave {
+            "video_novo" => {
+                falta(3, "video_novo(720, 720, 30)")?;
+                let dimensao = |pos: usize, rotulo: &str| -> Resultado<u32> {
+                    let valor = self.numero_video(&args, pos, nome, linha)?;
+                    if valor.fract() != 0.0
+                        || valor < VIDEO_DIMENSAO_MINIMA as f64
+                        || valor > VIDEO_DIMENSAO_MAXIMA as f64
+                        || (valor as i64) % 2 != 0
+                    {
+                        return Err(Falha::Erro(
+                            ErroUm::novo(
+                                linha,
+                                format!(
+                                    "video_novo: {} deve ser um número par entre {} e {} (recebido: {})",
+                                    rotulo,
+                                    VIDEO_DIMENSAO_MINIMA,
+                                    VIDEO_DIMENSAO_MAXIMA,
+                                    fmt_numero(valor)
+                                ),
+                            )
+                            .com_dica(
+                                "o formato MP4 (H.264) exige largura e altura pares; assim: video_novo(720, 720, 30) ou video_novo(1280, 720, 30)",
+                            ),
+                        ));
+                    }
+                    Ok(valor as u32)
+                };
+                let largura = dimensao(0, "a largura")?;
+                let altura = dimensao(1, "a altura")?;
+                let fps_bruto = self.numero_video(&args, 2, nome, linha)?;
+                if fps_bruto.fract() != 0.0 || fps_bruto < 1.0 || fps_bruto > VIDEO_FPS_MAXIMO as f64
+                {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            format!(
+                                "video_novo: o fps deve ser um número inteiro entre 1 e {} (recebido: {})",
+                                VIDEO_FPS_MAXIMO,
+                                fmt_numero(fps_bruto)
+                            ),
+                        )
+                        .com_dica(
+                            "fps é a quantidade de quadros por segundo; assim: video_novo(720, 720, 30)",
+                        ),
+                    ));
+                }
+                let id = self.proximo_filme;
+                self.proximo_filme += 1;
+                self.filmes.insert(
+                    id,
+                    FilmeVideo {
+                        largura,
+                        altura,
+                        fps: fps_bruto as u32,
+                        quadros: Vec::new(),
+                        atual: Vec::new(),
+                        total_operacoes: 0,
+                    },
+                );
+                Ok(mapa_um(
+                    "video",
+                    vec![
+                        ("_um_tipo", Valor::Texto("video".to_string())),
+                        ("id", Valor::Numero(id as f64)),
+                        ("largura", Valor::Numero(largura as f64)),
+                        ("altura", Valor::Numero(altura as f64)),
+                        ("fps", Valor::Numero(fps_bruto)),
+                        ("quadros", Valor::Numero(0.0)),
+                    ],
+                ))
+            }
+            "video_fundo" => {
+                falta(2, "video_fundo(filme, \"preto\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 1, nome, linha)?, linha)?;
+                self.filmes
+                    .get_mut(&id)
+                    .unwrap()
+                    .adicionar_operacao(OpVideo::Fundo(cor), linha)?;
+                Ok(args[0].clone())
+            }
+            "video_ponto" => {
+                falta(4, "video_ponto(filme, 100, 100, \"rosa\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let x = self.numero_video(&args, 1, nome, linha)?;
+                let y = self.numero_video(&args, 2, nome, linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 3, nome, linha)?, linha)?;
+                let tamanho = if args.len() > 4 {
+                    self.medida_video(&args, 4, nome, "o tamanho", linha)?
+                } else {
+                    2.0
+                };
+                self.filmes.get_mut(&id).unwrap().adicionar_operacao(
+                    OpVideo::Ponto { x, y, cor, tamanho },
+                    linha,
+                )?;
+                Ok(args[0].clone())
+            }
+            "video_circulo" => {
+                falta(5, "video_circulo(filme, 100, 100, 40, \"rosa\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let x = self.numero_video(&args, 1, nome, linha)?;
+                let y = self.numero_video(&args, 2, nome, linha)?;
+                let raio = self.medida_video(&args, 3, nome, "o raio", linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 4, nome, linha)?, linha)?;
+                self.filmes.get_mut(&id).unwrap().adicionar_operacao(
+                    OpVideo::Circulo { x, y, raio, cor },
+                    linha,
+                )?;
+                Ok(args[0].clone())
+            }
+            "video_anel" => {
+                falta(5, "video_anel(filme, 100, 100, 40, \"rosa\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let x = self.numero_video(&args, 1, nome, linha)?;
+                let y = self.numero_video(&args, 2, nome, linha)?;
+                let raio = self.medida_video(&args, 3, nome, "o raio", linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 4, nome, linha)?, linha)?;
+                let grossura = if args.len() > 5 {
+                    self.medida_video(&args, 5, nome, "a grossura", linha)?
+                } else {
+                    2.0
+                };
+                self.filmes.get_mut(&id).unwrap().adicionar_operacao(
+                    OpVideo::Anel { x, y, raio, cor, grossura },
+                    linha,
+                )?;
+                Ok(args[0].clone())
+            }
+            "video_linha" => {
+                falta(6, "video_linha(filme, 10, 10, 200, 200, \"azul\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let x1 = self.numero_video(&args, 1, nome, linha)?;
+                let y1 = self.numero_video(&args, 2, nome, linha)?;
+                let x2 = self.numero_video(&args, 3, nome, linha)?;
+                let y2 = self.numero_video(&args, 4, nome, linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 5, nome, linha)?, linha)?;
+                let grossura = if args.len() > 6 {
+                    self.medida_video(&args, 6, nome, "a grossura", linha)?
+                } else {
+                    2.0
+                };
+                self.filmes.get_mut(&id).unwrap().adicionar_operacao(
+                    OpVideo::Linha { x1, y1, x2, y2, cor, grossura },
+                    linha,
+                )?;
+                Ok(args[0].clone())
+            }
+            "video_retangulo" => {
+                falta(6, "video_retangulo(filme, 10, 10, 80, 50, \"verde\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let x = self.numero_video(&args, 1, nome, linha)?;
+                let y = self.numero_video(&args, 2, nome, linha)?;
+                let largura = self.medida_video(&args, 3, nome, "a largura", linha)?;
+                let altura = self.medida_video(&args, 4, nome, "a altura", linha)?;
+                let cor = cor_rgba(&arg_texto(&args, 5, nome, linha)?, linha)?;
+                self.filmes.get_mut(&id).unwrap().adicionar_operacao(
+                    OpVideo::Retangulo { x, y, largura, altura, cor },
+                    linha,
+                )?;
+                Ok(args[0].clone())
+            }
+            "video_quadro" => {
+                falta(1, "video_quadro(filme)")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let filme = self.filmes.get_mut(&id).unwrap();
+                filme.fechar_quadro(linha)?;
+                let total = filme.quadros.len();
+                definir_campo(&args[0], "quadros", Valor::Numero(total as f64));
+                Ok(args[0].clone())
+            }
+            "video_quadros" => {
+                falta(1, "video_quadros(filme)")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                Ok(Valor::Numero(self.filmes[&id].quadros.len() as f64))
+            }
+            "video_salvar" => {
+                falta(2, "video_salvar(filme, \"meu-filme.mp4\")")?;
+                let id = self.id_do_filme(&args[0], nome, linha)?;
+                let caminho_texto = arg_texto(&args, 1, nome, linha)?;
+                if !caminho_texto.trim().to_ascii_lowercase().ends_with(".mp4")
+                    || caminho_texto.trim().len() <= 4
+                {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            format!(
+                                "video_salvar: o nome do arquivo deve terminar com .mp4 (recebido: \"{}\")",
+                                caminho_texto
+                            ),
+                        )
+                        .com_dica("assim: video_salvar(filme, \"meu-filme.mp4\")"),
+                    ));
+                }
+                if self.filmes[&id].quadros.is_empty() {
+                    return Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            "video_salvar: o filme ainda não tem nenhum quadro fechado",
+                        )
+                        .com_dica(
+                            "desenhe no quadro e feche cada quadro com video_quadro(filme) antes de salvar; assim: video_fundo(filme, \"preto\"), video_circulo(filme, 100, 100, 40, \"rosa\"), video_quadro(filme), video_salvar(filme, \"meu-filme.mp4\")",
+                        ),
+                    ));
+                }
+                let caminho = {
+                    let p = PathBuf::from(caminho_texto.trim());
+                    if p.is_absolute() {
+                        p
+                    } else {
+                        self.pasta_base.join(p)
+                    }
+                };
+                if let Some(pasta) = caminho.parent() {
+                    if !pasta.as_os_str().is_empty() {
+                        std::fs::create_dir_all(pasta).map_err(|e| {
+                            Falha::erro(
+                                linha,
+                                format!(
+                                    "não foi possível criar a pasta de \"{}\": {}",
+                                    caminho_texto, e
+                                ),
+                            )
+                        })?;
+                    }
+                }
+                let filme = &self.filmes[&id];
+                salvar_mp4_com_ffmpeg("ffmpeg", filme, &caminho, linha)?;
+                Ok(Valor::Texto(caminho.display().to_string()))
+            }
+            _ => Err(Falha::erro(
+                linha,
+                format!("magia ou utilidade não reconhecida: \"{}\"", nome),
+            )),
+        }
+    }
 }
 
 /// Propriedade de estilo em portugues -> propriedade CSS. Propriedade CSS
@@ -8756,7 +9588,7 @@ Utilização:
   um verificar prog.um    verifica a sintaxe, sem executar
   um novo nome            cria um programa inicial denominado nome.um
   um importar \"discord\"   instala e reconhece uma biblioteca oficial
-  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor, unispeak, multiUM)
+  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor, unispeak, multiUM, video)
   um unispeak prog.um     imprime o programa traduzido para portugues, sem executar
   um multiUM prog.um      imprime o programa normalizado pela multiUM, sem executar
   um bibliotecas          lista bibliotecas e extensões disponíveis
@@ -8783,7 +9615,9 @@ importar + \"unispeak\" para o programa entender frances, alemao, italiano
 e holandes, traduzindo por contexto para portugues; importar + \"multiUM\"
 para validar variacoes de escrita e truques rapidos, como \"chae\" eh (7)
 seguido de mostrar (chae), oie como oi, e como eh e erro de digitacao
-leve em palavra-chave longa).
+leve em palavra-chave longa; importar + \"video\" para desenhar filmes e
+animacoes quadro a quadro e salvar em MP4 com video_novo, video_circulo,
+video_quadro e video_salvar).
 
 Formas de conversa: oi, cria uma caixinha chamada \"brilho\" com o valor 7;
 mostra o brilho; muda o brilho para 42; se o brilho for maior que 10,
@@ -8982,7 +9816,7 @@ fn verificar_fonte(
             }
             let caminho = encontrar_extensao(&nome, pasta_base).ok_or_else(|| {
                 format!(
-                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\", importar + \"multiUM\"",
+                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\", importar + \"multiUM\", importar + \"video\"",
                     nome, nome
                 )
             })?;
@@ -9090,7 +9924,7 @@ fn importar_cli(args: &[String]) -> i32 {
             return 0;
         }
         eprintln!(
-            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\", \"servidor\", \"unispeak\" e \"multiUM\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
+            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\", \"servidor\", \"unispeak\", \"multiUM\" e \"video\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
             nome, nome
         );
         return 1;
@@ -9189,6 +10023,7 @@ fn bibliotecas_cli() -> i32 {
         "  multiUM — variacoes de escrita e truques rapidos, versao {}",
         MULTI_UM_VERSAO
     );
+    println!("  video — filmes e animacoes quadro a quadro, salvos em MP4 (requer o ffmpeg do sistema)");
     if let Some(pasta_usuario) = pasta_usuario_um() {
         let pasta_libs = pasta_usuario.join("bibliotecas");
         let instaladas = listar_um(&pasta_libs);
@@ -10863,7 +11698,7 @@ mod testes {
         );
         assert_eq!(
             saida,
-            vec!["0.6.0", "0.6.0", "a \"chae\" eh igual a (7)"]
+            vec!["0.7.0", "0.7.0", "a \"chae\" eh igual a (7)"]
         );
     }
 
@@ -10926,6 +11761,363 @@ mod testes {
              muestra el brillo",
         );
         assert_eq!(saida, vec!["hi", "bye", "hola", "adios", "7", "8"]);
+    }
+
+    // ---- extensao video (v0.7.0) e trigonometria ----
+
+    fn cor_teste(texto: &str) -> CorRgba {
+        cor_rgba(texto, 1).unwrap_or_else(|f| panic!("{}", f.texto()))
+    }
+
+    fn erro_resultado<T>(resultado: Resultado<T>) -> String {
+        match resultado {
+            Ok(_) => panic!("era para dar erro"),
+            Err(falha) => falha.texto(),
+        }
+    }
+
+    #[test]
+    fn video_sem_importar_da_erro_ensinando() {
+        for programa in [
+            "mostrar (video_novo(64, 64, 10))",
+            "mostrar (video_new(64, 64, 10))",
+            "mostrar (nuevo_video(64, 64, 10))",
+            "video_quadro(1)",
+            "video_salvar(1, \"x.mp4\")",
+        ] {
+            let erro = erro_de(programa);
+            assert!(erro.contains("importar + \"video\""), "{}: {}", programa, erro);
+            assert!(erro.contains("extensão \"video\""), "{}: {}", programa, erro);
+        }
+        // Importar sem o sinal de mais nao destrava a extensao.
+        let erro = erro_de("importar \"video\"\nmostrar (video_novo(64, 64, 10))");
+        assert!(erro.contains("video"), "{}", erro);
+    }
+
+    #[test]
+    fn video_importar_sem_aspas_desenha_e_conta_quadros() {
+        // Sem aspas, com aspas e em ingles/espanhol: a mesma extensao.
+        for importacao in [
+            "importar + video",
+            "importar + \"video\"",
+            "import + \"video\"",
+            "import + video",
+        ] {
+            let saida = rodar(&format!(
+                "{}\n\
+                 a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+                 video_fundo(filme, \"preto\")\n\
+                 video_ponto(filme, 32, 32, \"branco\")\n\
+                 video_ponto(filme, 10, 10, \"#ff2e88\", 6)\n\
+                 video_circulo(filme, 32, 32, 12, \"rosa\")\n\
+                 video_anel(filme, 32, 32, 20, \"azul\")\n\
+                 video_anel(filme, 32, 32, 26, \"#ffffff80\", 3)\n\
+                 video_linha(filme, 0, 63, 63, 0, \"amarelo\")\n\
+                 video_linha(filme, -50, -50, 500, 500, \"verde\", 4)\n\
+                 video_retangulo(filme, 4, 4, 10, 8, \"roxo\")\n\
+                 video_retangulo(filme, -20, -20, 30, 30, \"transparente\")\n\
+                 mostrar (video_quadros(filme))\n\
+                 video_quadro(filme)\n\
+                 video_fundo(filme, \"azul\")\n\
+                 video_quadro(filme)\n\
+                 mostrar (video_quadros(filme))",
+                importacao
+            ));
+            assert_eq!(saida, vec!["0", "2"], "{}", importacao);
+        }
+    }
+
+    #[test]
+    fn video_aliases_ingles_e_espanhol() {
+        let saida = rodar(
+            "import + \"video\"\n\
+             a \"movie\" eh igual a (video_new(64, 64, 10))\n\
+             video_background(movie, \"black\")\n\
+             video_dot(movie, 32, 32, \"white\", 4)\n\
+             video_circle(movie, 32, 32, 10, \"pink\")\n\
+             video_ring(movie, 32, 32, 16, \"blue\", 2)\n\
+             video_line(movie, 0, 0, 63, 63, \"yellow\")\n\
+             video_rectangle(movie, 2, 2, 8, 8, \"green\")\n\
+             video_frame(movie)\n\
+             mostrar (video_frames(movie))",
+        );
+        assert_eq!(saida, vec!["1"]);
+        let saida = rodar(
+            "import + \"video\"\n\
+             a \"pelicula\" eh igual a (nuevo_video(64, 64, 10))\n\
+             video_fondo(pelicula, \"negro\")\n\
+             video_punto(pelicula, 32, 32, \"blanco\", 4)\n\
+             video_circulo(pelicula, 32, 32, 10, \"rosa\")\n\
+             video_anillo(pelicula, 32, 32, 16, \"azul\", 2)\n\
+             video_linea(pelicula, 0, 0, 63, 63, \"amarillo\")\n\
+             video_rectangulo(pelicula, 2, 2, 8, 8, \"verde\")\n\
+             video_cuadro(pelicula)\n\
+             video_cuadro(pelicula)\n\
+             mostrar (video_cuadros(pelicula))",
+        );
+        assert_eq!(saida, vec!["2"]);
+    }
+
+    #[test]
+    fn video_limites_e_erros_em_portugues() {
+        // Dimensao impar, pequena demais, grande demais e nao inteira.
+        for programa in [
+            "importar + \"video\"\nmostrar (video_novo(63, 64, 10))",
+            "importar + \"video\"\nmostrar (video_novo(64, 15, 10))",
+            "importar + \"video\"\nmostrar (video_novo(8, 64, 10))",
+            "importar + \"video\"\nmostrar (video_novo(1282, 64, 10))",
+            "importar + \"video\"\nmostrar (video_novo(64.5, 64, 10))",
+        ] {
+            let erro = erro_de(programa);
+            assert!(erro.contains("número par entre 16 e 1280"), "{}: {}", programa, erro);
+            assert!(erro.contains("H.264"), "{}: {}", programa, erro);
+        }
+        // fps fora de 1..60 ou nao inteiro.
+        for programa in [
+            "importar + \"video\"\nmostrar (video_novo(64, 64, 0))",
+            "importar + \"video\"\nmostrar (video_novo(64, 64, 61))",
+            "importar + \"video\"\nmostrar (video_novo(64, 64, 29.5))",
+        ] {
+            let erro = erro_de(programa);
+            assert!(erro.contains("fps deve ser um número inteiro entre 1 e 60"), "{}: {}", programa, erro);
+        }
+        // Salvar sem nenhum quadro fechado ensina video_quadro.
+        let erro = erro_de(
+            "importar + \"video\"\n\
+             a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+             video_fundo(filme, \"preto\")\n\
+             mostrar (video_salvar(filme, \"x.mp4\"))",
+        );
+        assert!(erro.contains("nenhum quadro fechado"), "{}", erro);
+        assert!(erro.contains("video_quadro(filme)"), "{}", erro);
+        // Salvar sem .mp4.
+        let erro = erro_de(
+            "importar + \"video\"\n\
+             a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+             video_quadro(filme)\n\
+             mostrar (video_salvar(filme, \"filme.mov\"))",
+        );
+        assert!(erro.contains("terminar com .mp4"), "{}", erro);
+        // Cor invalida lista as cores e os formatos de hex.
+        for cor in ["cor-de-burro-quando-foge", "#12", "#gggggg", "#12345", ""] {
+            let erro = erro_de(&format!(
+                "importar + \"video\"\n\
+                 a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+                 video_fundo(filme, \"{}\")",
+                cor
+            ));
+            assert!(erro.contains("cor não reconhecida"), "{}: {}", cor, erro);
+            assert!(erro.contains("rosa_claro"), "{}: {}", cor, erro);
+            assert!(erro.contains("#ff2e88"), "{}: {}", cor, erro);
+        }
+        // Raio, tamanho e grossura negativos.
+        for (programa, trecho) in [
+            ("video_circulo(filme, 10, 10, -5, \"rosa\")", "o raio não pode ser menor que zero"),
+            ("video_anel(filme, 10, 10, -5, \"rosa\")", "o raio não pode ser menor que zero"),
+            ("video_anel(filme, 10, 10, 5, \"rosa\", -2)", "a grossura não pode ser menor que zero"),
+            ("video_ponto(filme, 10, 10, \"rosa\", -2)", "o tamanho não pode ser menor que zero"),
+            ("video_linha(filme, 0, 0, 10, 10, \"rosa\", -2)", "a grossura não pode ser menor que zero"),
+            ("video_retangulo(filme, 0, 0, -10, 10, \"rosa\")", "a largura não pode ser menor que zero"),
+        ] {
+            let erro = erro_de(&format!(
+                "importar + \"video\"\na \"filme\" eh igual a (video_novo(64, 64, 10))\n{}",
+                programa
+            ));
+            assert!(erro.contains(trecho), "{}: {}", programa, erro);
+        }
+        // Filme que nao e filme.
+        let erro = erro_de("importar + \"video\"\nvideo_quadro(\"nao-e-filme\")");
+        assert!(erro.contains("video_novo"), "{}", erro);
+    }
+
+    #[test]
+    fn video_limites_de_quadros_e_operacoes() {
+        let mut filme = FilmeVideo {
+            largura: 64,
+            altura: 64,
+            fps: 10,
+            quadros: vec![Vec::new(); VIDEO_QUADROS_MAXIMOS],
+            atual: Vec::new(),
+            total_operacoes: 0,
+        };
+        let erro = erro_resultado(filme.fechar_quadro(1));
+        assert!(erro.contains("limite de 1800 quadros"), "{}", erro);
+
+        let mut filme = FilmeVideo {
+            largura: 64,
+            altura: 64,
+            fps: 10,
+            quadros: Vec::new(),
+            atual: Vec::new(),
+            total_operacoes: VIDEO_OPERACOES_MAXIMAS - 1,
+        };
+        filme
+            .adicionar_operacao(OpVideo::Fundo(cor_teste("preto")), 1)
+            .unwrap_or_else(|f| panic!("{}", f.texto()));
+        let erro = erro_resultado(
+            filme.adicionar_operacao(OpVideo::Fundo(cor_teste("preto")), 1),
+        );
+        assert!(erro.contains("limite de 3000000 operações"), "{}", erro);
+    }
+
+    #[test]
+    fn video_cores_e_mistura_alfa() {
+        assert_eq!(
+            cor_teste("#f00"),
+            CorRgba { r: 255, g: 0, b: 0, a: 255 }
+        );
+        assert_eq!(
+            cor_teste("#ff2e88"),
+            CorRgba { r: 255, g: 46, b: 136, a: 255 }
+        );
+        assert_eq!(
+            cor_teste("#ff2e8880"),
+            CorRgba { r: 255, g: 46, b: 136, a: 128 }
+        );
+        assert_eq!(cor_teste("rosa"), cor_teste("#ff8fab"));
+        assert_eq!(cor_teste("transparente").a, 0);
+
+        // Fundo branco com circulo preto semitransparente: o centro fica
+        // cinza (mistura alfa), o canto continua branco e o quadro sem
+        // fundo comeca preto.
+        let filme = FilmeVideo {
+            largura: 16,
+            altura: 16,
+            fps: 10,
+            quadros: Vec::new(),
+            atual: Vec::new(),
+            total_operacoes: 0,
+        };
+        let mut quadro = Vec::new();
+        renderizar_quadro_video(&filme, &[], &mut quadro);
+        assert!(quadro.iter().all(|byte| *byte == 0));
+        renderizar_quadro_video(
+            &filme,
+            &[
+                OpVideo::Fundo(cor_teste("branco")),
+                OpVideo::Circulo {
+                    x: 8.0,
+                    y: 8.0,
+                    raio: 4.0,
+                    cor: cor_teste("#00000080"),
+                },
+                OpVideo::Retangulo {
+                    x: 0.0,
+                    y: 0.0,
+                    largura: 2.0,
+                    altura: 2.0,
+                    cor: cor_teste("transparente"),
+                },
+            ],
+            &mut quadro,
+        );
+        fn pixel(quadro: &[u8], x: usize, y: usize) -> (u8, u8, u8) {
+            let pos = (y * 16 + x) * 3;
+            (quadro[pos], quadro[pos + 1], quadro[pos + 2])
+        }
+        assert_eq!(pixel(&quadro, 0, 0), (255, 255, 255));
+        let (r, g, b) = pixel(&quadro, 8, 8);
+        assert!((126..=129).contains(&r) && r == g && g == b, "{:?}", (r, g, b));
+        // Anel: o centro nao e pintado, a borda e.
+        renderizar_quadro_video(
+            &filme,
+            &[
+                OpVideo::Fundo(cor_teste("preto")),
+                OpVideo::Anel {
+                    x: 8.0,
+                    y: 8.0,
+                    raio: 5.0,
+                    cor: cor_teste("branco"),
+                    grossura: 2.0,
+                },
+            ],
+            &mut quadro,
+        );
+        // "preto" nomeado e #1a1a1a, nao preto puro.
+        assert_eq!(pixel(&quadro, 8, 8), (26, 26, 26));
+        assert_eq!(pixel(&quadro, 13, 8), (255, 255, 255));
+    }
+
+    #[test]
+    fn video_salvar_mp4_de_verdade_com_ffmpeg() {
+        if std::process::Command::new("ffmpeg")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            // Sem ffmpeg no ambiente, o teste pula sem falhar; o erro
+            // claro da ausencia e coberto em outro teste.
+            return;
+        }
+        let base = pasta_temporaria("video-base");
+        let usuario = pasta_temporaria("video-usuario");
+        let saida = rodar_em(
+            "importar + \"video\"\n\
+             a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+             a \"quadro\" eh igual a (0)\n\
+             enquanto (quadro menor que 5)\n\
+               video_fundo(filme, \"#04040f\")\n\
+               video_circulo(filme, 10 + quadro * 10, 32, 8, \"rosa\")\n\
+               video_quadro(filme)\n\
+               mudar \"quadro\" para (quadro + 1)\n\
+             fim\n\
+             mostrar (video_quadros(filme))\n\
+             mostrar (video_salvar(filme, \"pasta/filme.mp4\"))",
+            &base,
+            &usuario,
+        );
+        assert_eq!(saida[0], "5");
+        assert!(saida[1].ends_with("pasta/filme.mp4"), "{}", saida[1]);
+        let arquivo = base.join("pasta").join("filme.mp4");
+        let bytes = std::fs::read(&arquivo).unwrap();
+        assert!(!bytes.is_empty());
+        assert_eq!(&bytes[4..8], b"ftyp");
+    }
+
+    #[test]
+    fn video_salvar_sem_ffmpeg_erro_claro_sem_arquivo() {
+        let base = pasta_temporaria("video-sem-ffmpeg");
+        let destino = base.join("filme.mp4");
+        let filme = FilmeVideo {
+            largura: 64,
+            altura: 64,
+            fps: 10,
+            quadros: vec![vec![OpVideo::Fundo(cor_teste("preto"))]],
+            atual: Vec::new(),
+            total_operacoes: 1,
+        };
+        let erro = erro_resultado(salvar_mp4_com_ffmpeg(
+            "ffmpeg-que-nao-existe-na-um",
+            &filme,
+            &destino,
+            7,
+        ));
+        assert!(erro.contains("pkg install ffmpeg"), "{}", erro);
+        assert!(erro.contains("nenhum arquivo foi salvo"), "{}", erro);
+        assert!(!destino.exists());
+    }
+
+    #[test]
+    fn matematica_seno_cosseno_tangente_pi_e_aliases() {
+        let saida = rodar(
+            "mostrar (arredondar(pi(), 4))\n\
+             mostrar (arredondar(seno(pi() / 2), 6))\n\
+             mostrar (arredondar(cosseno(0), 6))\n\
+             mostrar (arredondar(tangente(0), 6))\n\
+             mostrar (arredondar(seno(0), 6))\n\
+             mostrar (arredondar(cosseno(pi()), 6))\n\
+             mostrar (arredondar(sin(pi() / 2), 6))\n\
+             mostrar (arredondar(cos(0), 6))\n\
+             mostrar (arredondar(coseno(0), 6))\n\
+             mostrar (arredondar(tan(0), 6))\n\
+             mostrar (arredondar(tangente(pi() / 4), 6))",
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "3.1416", "1", "1", "0", "0", "-1", "1", "1", "1", "0", "1"
+            ]
+        );
     }
 
     #[test]

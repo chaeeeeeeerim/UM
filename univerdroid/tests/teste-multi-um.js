@@ -63,7 +63,7 @@ const OI = 'Oi! Que bom te ver.';
     ['expressao solta mostra resultado',
       I + '"chae" eh (7)\nchae + 1', ['8']],
     ['nome solto mostra valor', I + '"chae" eh (7)\nchae', ['7']],
-    ['multiUM_versao()', I + 'mostrar (multiUM_versao())', ['0.6.0']],
+    ['multiUM_versao()', I + 'mostrar (multiUM_versao())', ['0.7.0']],
     ['multiUM_normalizar truque', I +
       'a "canonico" eh igual a (multiUM_normalizar("\\"chae\\" eh (7)"))\nmostrar (canonico)',
       ['a "chae" eh igual a (7)']],

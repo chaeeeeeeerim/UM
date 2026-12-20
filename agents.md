@@ -94,7 +94,8 @@ da University M+ (UM).
   do endereço exatamente escrito no programa e guardada em cache em
   `~/.um/bibliotecas/baixadas/`. Extensão importa com o sinal de mais
   (`importar + "estilo"`, `importar + "servidor"`,
-  `importar + "unispeak"`, `importar + "multiUM"`); as oficiais são
+  `importar + "unispeak"`, `importar + "multiUM"`,
+  `importar + "video"`); as oficiais são
   nativas do núcleo e suas magias só destravam depois do import, com erro
   em português e orientação exata quando chamadas sem importar. Extensão
   própria é `extensoes/<nome>.um` escrita em UM. Importar duas vezes não
@@ -169,6 +170,36 @@ da University M+ (UM).
   (extensão listada e exemplo incluído). Diferenças conhecidas entre
   os interpretadores devem constar como limites honestos no
   dicionário, nunca como comportamento silencioso.
+- **video (v0.7.0).** A quinta extensão oficial,
+  `importar + "video"` (aspas opcionais, também `import + "video"`),
+  desenha quadros e gera vídeo MP4 H.264: `video_novo(largura,
+  altura, fps)`, `video_fundo`, `video_ponto`, `video_circulo`,
+  `video_anel`, `video_linha`, `video_retangulo`, `video_quadro`,
+  `video_quadros` e `video_salvar(filme, "nome.mp4")`, com cores
+  nomeadas em português (as da extensão estilo) e hexadecimal com
+  transparência (`#rrggbbaa`, mistura sobre o quadro). Limites
+  obrigatórios, com erro em português: dimensões pares entre 16 e
+  1280, fps de 1 a 60, no máximo 1800 quadros; desenho fora do quadro
+  é cortado, sem erro. No núcleo Rust, as operações de desenho são
+  guardadas por quadro e renderizadas em fluxo na hora de salvar
+  (nunca guardar todos os quadros crus em memória), codificando com o
+  `ffmpeg` do sistema por pipe rawvideo, como o `curl` para internet;
+  sem `ffmpeg`, `video_salvar` informa a limitação e ensina
+  `pkg install ffmpeg` no Termux, sem fingir que salvou e sem deixar
+  arquivo parcial. No Univerdroid, os quadros são desenhados pelo
+  interpretador JavaScript e codificados no aparelho com MediaCodec e
+  MediaMuxer pela ponte Android, salvos na pasta do aplicativo com o
+  caminho apresentado. Núcleo Rust e interpretador JavaScript devem
+  manter paridade de API, limites e erros; o exemplo
+  `exemplos/galaxia-colorida.um` (galáxia espiral determinística,
+  720x720, 30 fps, 180 quadros) deve gerar o MP4 nos dois. As
+  utilidades `seno`, `cosseno`, `tangente` e `pi()` (radianos; formas
+  `sin`/`cos`/`tan`/`coseno`) nasceram com a extensão e constam na
+  tabela de matemática e na seção 15 do `dicionary.md`; a extensão
+  consta na seção 20. Toda magia nova de desenho exige testes nas
+  duas suítes (`cargo test`, `node univerdroid/tests/teste.js`,
+  `node univerdroid/tests/teste-video.js`), registro no dicionário e
+  atualização do manifesto (extensão listada e exemplo incluído).
 - **Vários comandos na mesma linha (v0.5.1).** O núcleo Rust e o
   interpretador JavaScript do Univerdroid aceitam vários comandos em uma
   única linha, em arquivo, no terminal interativo e no aplicativo, com
@@ -243,8 +274,10 @@ cargo build --release
 ./target/release/um unispeak exemplos/unispeak-alemao.um
 ./target/release/um rodar exemplos/multi-um.um
 ./target/release/um multiUM exemplos/multi-um.um
+./target/release/um rodar exemplos/galaxia-colorida.um
 node univerdroid/tests/teste.js
 node univerdroid/tests/teste-multi-um.js
+node univerdroid/tests/teste-video.js
 ./target/release/um verificar exemplos/discord.um
 bash -n install.sh
 UM_PREFIX=/tmp/um-teste bash install.sh

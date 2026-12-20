@@ -10,10 +10,9 @@ extensão UniSpeakEngine, **francês, alemão, italiano e holandês**
 (seção 18). A partir da versão 0.6.0, com a extensão **multiUM**
 (seção 19), a UM também valida variações de escrita e aceita truques
 rápidos, como `"chae" eh (7)` seguido de `mostrar (chae)`, que produz
-`7`. A partir da versão 0.6.0, com a extensão **multiUM**
-(seção 19), a UM também valida variações de escrita e aceita truques
-rápidos, como `"chae" eh (7)` seguido de `mostrar (chae)`, que produz
-`7`.
+`7`. A partir da versão 0.7.0, com a extensão **video**
+(seção 20), a UM também desenha quadros e gera vídeos MP4, como a
+galáxia colorida de `exemplos/galaxia-colorida.um`.
 
 A proposta da UM é oferecer **uma conversa com o programa**: escrevem-se
 frases simples, executadas linha por linha, de cima para baixo.
@@ -486,6 +485,10 @@ erro da UM indicam a **linha** e, sempre que possível, uma **orientação**.
 | `menor(a, b,...)` / `maior(a, b,...)` | `maior(3, 9, 4)` | `9` |
 | `inteiro(numero)` | `inteiro(3.9)` | `3` |
 | `numero(texto)` | `numero("42")` | `42` |
+| `seno(numero)` | `seno(pi() / 2)` | `1` (ângulo em radianos) |
+| `cosseno(numero)` | `cosseno(0)` | `1` (ângulo em radianos) |
+| `tangente(numero)` | `tangente(0)` | `0` (ângulo em radianos) |
+| `pi()` | `pi()` | `3.1415926536` (aproximadamente) |
 | `texto(valor)` | `texto(42)` | `"42"` |
 
 ### Sorteio
@@ -555,8 +558,8 @@ A UM importa em duas categorias:
   extensões oficiais são nativas do núcleo e suas magias só ficam
   disponíveis depois desse import; chamar uma magia de extensão sem
   importar produz erro com a orientação exata de importação. As
-  extensões oficiais são `estilo`, `servidor`, `unispeak` (seção 18)
-  e `multiUM` (seção 19).
+  extensões oficiais são `estilo`, `servidor`, `unispeak` (seção 18),
+  `multiUM` (seção 19) e `video` (seção 20).
 
 Importar a mesma biblioteca ou extensão duas vezes não a recarrega. O
 comando `um bibliotecas` lista as bibliotecas e extensões disponíveis, e
@@ -902,8 +905,12 @@ Um exemplo executável está disponível: `um rodar exemplos/multilingue.um`.
 | `obrigado` / `tchau` | `thanks` / `bye` | `gracias` / `adios` |
 | `importar + "multiUM"` (ou `importar + multiUM`) | `import + "multiUM"` (ou `import + multiUM`) | `importar + "multiUM"` (ou `importar + multiUM`) |
 | `multiUM_versao()` / `multiUM_normalizar(texto)` | `multiUM_versao()` / `multiUM_normalizar(text)` | `multiUM_versao()` / `multiUM_normalizar(texto)` |
-| `importar + "multiUM"` (ou `importar + multiUM`) | `import + "multiUM"` (ou `import + multiUM`) | `importar + "multiUM"` (ou `importar + multiUM`) |
-| `multiUM_versao()` / `multiUM_normalizar(texto)` | `multiUM_versao()` / `multiUM_normalizar(text)` | `multiUM_versao()` / `multiUM_normalizar(texto)` |
+| `importar + "video"` (ou `importar + video`) | `import + "video"` (ou `import + video`) | `importar + "video"` (ou `importar + video`) |
+| `video_novo` / `video_fundo` / `video_ponto` | `video_new` / `video_background` / `video_dot` | `nuevo_video` / `video_fondo` / `video_punto` |
+| `video_circulo` / `video_anel` / `video_linha` | `video_circle` / `video_ring` / `video_line` | `video_circulo` / `video_anillo` / `video_linea` |
+| `video_retangulo` / `video_quadro` / `video_quadros` | `video_rectangle` / `video_frame` / `video_frames` | `video_rectangulo` / `video_cuadro` / `video_cuadros` |
+| `video_salvar` | `video_save` | `guardar_video` |
+| `seno` / `cosseno` / `tangente` / `pi()` | `sin` / `cos` / `tan` / `pi()` | `seno` / `coseno` / `tangente` / `pi()` |
 
 As utilidades incorporadas também possuem formas alternativas: `tamanho` = `size` = `tamaño`,
 `maiusculo` = `uppercase`, `trocar` = `replace` = `reemplazar`,
@@ -1384,7 +1391,7 @@ mostrar (multiUM_versao())
 ```
 
 Respostas, nesta ordem: `7`, `Oi! Que bom te ver.`, `oi`, `tchau`,
-`madoka`, `7`, `brilhou`, `8`, `De nada!` e `0.6.0`. O mesmo programa
+`madoka`, `7`, `brilhou`, `8`, `De nada!` e `0.7.0`. O mesmo programa
 produz a mesma saída no núcleo e no Univerdroid.
 
 ### Validações: a UM entende a variação
@@ -1489,7 +1496,7 @@ Depois do import, duas magias ficam disponíveis:
 
 | Magia | Descrição |
 | --- | --- |
-| `multiUM_versao()` | versão da extensão multiUM, `0.6.0` nesta versão da UM |
+| `multiUM_versao()` | versão da extensão multiUM, `0.7.0` nesta versão da UM |
 | `multiUM_normalizar(texto)` | o programa do texto na forma canônica da UM, sem executar |
 
 ```um
@@ -1500,7 +1507,7 @@ mostrar (canonico)
 mostrar (multiUM_normalizar("chae + 1"))
 ```
 
-Respostas: `0.6.0`, `a "chae" eh igual a (7)` e `mostrar (chae + 1)`.
+Respostas: `0.7.0`, `a "chae" eh igual a (7)` e `mostrar (chae + 1)`.
 As formas com sublinhado, `multi_um_versao()` e
 `multi_um_normalizar(texto)`, também são aceitas no núcleo.
 
@@ -1546,208 +1553,92 @@ frases de conversa da seção 17.
 
 ---
 
-## 19. multiUM: variações de escrita e truques rápidos com `importar + "multiUM"`
+## 20. Video: desenhar quadros e gerar MP4 com `importar + "video"`
 
-A multiUM é a quarta extensão oficial, disponível a partir da versão
-0.6.0. Com ela importada, a UM **valida variações de escrita** — a
-pessoa escreve do seu jeito e o programa entende — e libera **truques
-rápidos** de atribuição e de apresentação. Por dentro, o programa é
-normalizado para a forma canônica da UM antes de executar, da mesma
-maneira que a UniSpeakEngine traduz outras línguas. Sem importar a
-extensão, o comportamento é exatamente o anterior, com uma única
-exceção explicada no fim desta seção: truque reconhecível sem importar
-produz erro ensinando a importar, sem executar nada.
-
-A importação aceita aspas ou não, e qualquer caixa (maiúsculas e
-minúsculas), em português, inglês e espanhol:
+A partir da versão 0.7.0, a quinta extensão oficial, `video`, permite
+desenhar quadros um a um e salvar o resultado como um arquivo de vídeo
+MP4 (H.264), sem sair da UM. Importa-se como as demais extensões, com o
+sinal de mais; as aspas são opcionais:
 
 ```um
-importar + "multiUM"
-importar + multiUM
-import + multiUm
-importar + MULTIUM
+importar + "video"
+
+a "filme" eh igual a (video_novo(720, 720, 30))
+repetir (180) vezes:
+  video_fundo(filme, "#050510")
+  video_circulo(filme, 360, 360, 40, "rosa")
+  video_ponto(filme, 100, 120, "branco")
+  video_quadro(filme)
+fim
+video_salvar(filme, "meu-video.mp4")
 ```
 
-Importar duas vezes não recarrega nem produz erro. O exemplo completo
-e executável está em `exemplos/multi-um.um`
-(`um rodar exemplos/multi-um.um`):
+O programa acima cria um filme de 720 por 720 pontos, a 30 quadros por
+segundo, com 180 quadros (6 segundos), e salva `meu-video.mp4`. O
+exemplo completo e executável é `exemplos/galaxia-colorida.um`: uma
+galáxia espiral colorida girando, desenhada estrela por estrela com
+`seno`, `cosseno` e `pi()`, gerando `galaxia-colorida.mp4`.
 
-```um
-importar + "multiUM"
-"chae" eh (7)
-mostrar (chae)
-oie
-mostra "oi" e mostra "tchau"
-"nome" é "madoka"
-mostrar nome
-"brilho" e (7)
-mostar brilho
-se brilho e 7 entao mostra "brilhou" senao mostra "apagado" fim
-chae + 1
-valeu
-mostrar (multiUM_versao())
-```
+### As magias da extensão
 
-Respostas, nesta ordem: `7`, `Oi! Que bom te ver.`, `oi`, `tchau`,
-`madoka`, `7`, `brilhou`, `8`, `De nada!` e `0.6.0`. O mesmo programa
-produz a mesma saída no núcleo e no Univerdroid.
-
-### Validações: a UM entende a variação
-
-Com a extensão importada, as seguintes variações são validadas e
-equivalem às formas canônicas:
-
-| Variação aceita | Forma canônica |
+| Magia | O que faz |
 | --- | --- |
-| `oie`, `ola`, `olá`, `eae`, `ei`, `opa` | `oi` |
-| `por favor` antes do comando, `obrigado`, `obrigada`, `valeu`, `tchau` | gentilezas da seção 17 |
-| `e` e `é` no lugar de `eh` | `eh` |
-| `igual`, `igual a` e `eh igual a` | `eh igual a` |
-| acento faltando ou sobrando em palavra-chave (`entao`, `entãó`) | `então` |
-| `mostra` e `mostre` | `mostrar` |
-| `cria` e `crie` | criar caixinha, fichinha ou lista |
-| `muda`, `mude`, `troca` e `troque` | `mudar` |
-| `guarda` e `guarde` | guardar valor em caixinha |
-| `pergunta` e `pergunte` | `perguntar` |
-| `repete` e `repita` | `repetir` |
-| `adiciona` e `adicione` | `adicionar` |
-| erro leve de digitação em palavra-chave longa: `mostar`, `criia`, `perguta` | `mostrar`, `cria`, `pergunta` |
+| `video_novo(largura, altura, fps)` | cria o filme e o devolve; largura e altura são o tamanho do quadro em pontos e `fps` é o número de quadros por segundo |
+| `video_fundo(filme, cor)` | pinta o quadro atual inteiro com a cor |
+| `video_ponto(filme, x, y, cor)` | desenha um ponto em `x, y`; um quarto parâmetro opcional é o tamanho (diâmetro), padrão 2 |
+| `video_circulo(filme, x, y, raio, cor)` | desenha um círculo preenchido com centro em `x, y` |
+| `video_anel(filme, x, y, raio, cor)` | desenha só o contorno do círculo; um quinto parâmetro opcional é a grossura, padrão 2 |
+| `video_linha(filme, x1, y1, x2, y2, cor)` | desenha uma linha do ponto inicial ao final; um sexto parâmetro opcional é a grossura, padrão 2 |
+| `video_retangulo(filme, x, y, largura, altura, cor)` | desenha um retângulo preenchido a partir do canto `x, y` |
+| `video_quadro(filme)` | fecha o quadro atual; o desenho seguinte pertence ao quadro seguinte, que começa preto |
+| `video_quadros(filme)` | devolve quantos quadros já foram fechados |
+| `video_salvar(filme, "nome.mp4")` | codifica e salva o MP4, devolvendo o caminho do arquivo |
+
+As coordenadas contam a partir do canto superior esquerdo: `x` cresce
+para a direita e `y` cresce para baixo. Desenho fora do quadro é
+simplesmente cortado, sem erro.
+
+### Cores
+
+Valem as cores nomeadas em português da extensão estilo — `rosa`,
+`rosa_claro`, `rosa_choque`, `vermelho`, `azul`, `azul_claro`,
+`verde`, `amarelo`, `roxo`, `laranja`, `marrom`, `dourado`, `preto`,
+`branco`, `cinza` e `transparente` — e cores em hexadecimal: `"#f00"`,
+`"#ff2e88"` e, com transparência, `"#ff2e8880"`, em que os dois últimos
+dígitos são a opacidade (`00` invisível, `ff` totalmente opaco). Cor
+transparente mistura com o que já estava desenhado, o que permite
+brilhos e nebulosas em camadas.
+
+### Limites e requisitos
+
+Para proteger o aparelho, os limites são: largura e altura pares,
+entre 16 e 1280 (o formato H.264 exige dimensões pares); `fps` entre 1
+e 60; no máximo 1800 quadros por filme. Raio, tamanho e grossura
+negativos produzem erro. Salvar sem nenhum quadro fechado, ou com nome
+que não termine em `.mp4`, também produz erro em português, com a
+orientação de correção. Sem importar a extensão, qualquer magia
+`video_*` produz erro ensinando `importar + "video"`, sem executar.
+
+No terminal e no Termux, a codificação do MP4 utiliza o programa
+`ffmpeg` do sistema, como a internet utiliza o `curl`: no Termux,
+instale com `pkg install ffmpeg`. Sem o `ffmpeg`, `video_salvar`
+informa a limitação com clareza e não finge que salvou. No
+Univerdroid, a codificação é feita no próprio aparelho, sem programas
+adicionais, e o arquivo é salvo na pasta do aplicativo, com o caminho
+apresentado ao final.
+
+### Matemática para desenho
+
+As utilidades `seno`, `cosseno` e `tangente` recebem o ângulo em
+radianos, e `pi()` devolve o número pi. Com elas, um ponto girando em
+torno de um centro se escreve assim:
 
 ```um
-importar + multiUM
-oie
-por favor, mostre "oi"
-obrigada
-criia uma caixinha chamada "brilho" com o valor 7
-mostar brilho
-se brilho igual 7 entao mostra "igual" fim
-tchau
+a "angulo" eh igual a (pi() / 4)
+a "x" eh igual a (360 + cosseno(angulo) * 200)
+a "y" eh igual a (360 + seno(angulo) * 200)
 ```
 
-Respostas: `Oi! Que bom te ver.`, `oi`, `De nada!`, `7`, `igual` e
-`Tchau! Ate logo.`.
-
-A correção de digitação tem limites claros, para nunca adivinhar
-errado: vale somente para palavra-chave longa (cinco letras ou mais),
-com distância de edição de uma letra, e somente em posição de
-palavra-chave. Nome de caixinha, fichinha ou magia e texto entre aspas
-**nunca** são corrigidos: uma caixinha chamada `"mostar"` continua
-sendo `mostar`, e `mostrar ("mostar")` apresenta o texto `mostar`.
-Quando a palavra escrita pode ser duas palavras-chave diferentes, a
-multiUM não adivinha: produz erro em português, com a linha e as
-opções, como em `sentao`, que pode ser `então` ou `senão`.
-
-### Truques rápidos de guardar e mostrar
-
-Guardar um valor em uma caixinha pode ser escrito de forma curta, com
-ou sem aspas no nome, com ou sem parênteses no valor:
-
-```um
-importar + "multiUM"
-"chae" eh (7)
-mostrar (chae)
-chae eh 8
-mostrar chae
-chae = 9
-mostrar chae
-"chae" = (10)
-mostrar (chae)
-"chae" e (11)
-mostrar chae
-"chae" é "madoka"
-mostrar chae
-```
-
-Respostas: `7`, `8`, `9`, `10`, `11` e `madoka`. Todas essas formas
-criam ou alteram a caixinha `chae`, como
-`a "chae" eh igual a (7)` faria. Também valem `"chae" igual a 7` e
-`"nome" igual "madoka"`.
-
-Apresentar também pode ser curto: `mostrar chae`, `mostra chae` e
-`mostre chae` apresentam o valor sem parênteses, e comandos podem ser
-ligados com `e` na mesma linha:
-
-```um
-importar + "multiUM"
-mostra "oi" e mostra "tchau"
-```
-
-Respostas: `oi` e `tchau`. No núcleo, os comandos também podem ser
-ligados com `and` (inglês) e `y` (espanhol), como em
-`show "hi" and show "bye"`; no Univerdroid, essa ligação com `and` e
-`y` ainda não é separada e produz erro.
-
-Uma expressão solta em uma linha apresenta o resultado, sem precisar
-de `mostrar`:
-
-```um
-importar + "multiUM"
-"chae" eh (7)
-chae + 1
-```
-
-Resposta: `8`.
-
-### Magias da extensão e normalização sem executar
-
-Depois do import, duas magias ficam disponíveis:
-
-| Magia | Descrição |
-| --- | --- |
-| `multiUM_versao()` | versão da extensão multiUM, `0.6.0` nesta versão da UM |
-| `multiUM_normalizar(texto)` | o programa do texto na forma canônica da UM, sem executar |
-
-```um
-importar + "multiUM"
-mostrar (multiUM_versao())
-a "canonico" eh igual a (multiUM_normalizar("\"chae\" eh (7)"))
-mostrar (canonico)
-mostrar (multiUM_normalizar("chae + 1"))
-```
-
-Respostas: `0.6.0`, `a "chae" eh igual a (7)` e `mostrar (chae + 1)`.
-As formas com sublinhado, `multi_um_versao()` e
-`multi_um_normalizar(texto)`, também são aceitas no núcleo.
-
-No terminal, `um multiUM programa.um` imprime o programa inteiro
-normalizado para a forma canônica, sem executar nada (a caixa do
-comando não importa: `um multiUm` e `um MULTIUM` também funcionam).
-É a forma de conferir o que a multiUM entendeu e de converter um
-programa de truques para a forma clássica. O comando
-`um importar + "multiUM"` confirma que a extensão está disponível, e
-`um bibliotecas` a lista entre as extensões oficiais.
-
-### Sem importar: erro que ensina, sem executar
-
-Sem a extensão importada, um truque reconhecível — como
-`"chae" eh (7)`, `chae eh 7`, `mostra "oi" e mostra "tchau"`, `oie`,
-`mostar (1)` ou `multiUM_versao()` — não executa nada, nem mesmo as
-linhas anteriores do programa. O erro, em português e com o número da
-linha, explica que a forma é um truque da multiUM e orienta a importar
-a extensão no início do programa: `importar + "multiUM"`. As formas
-que já funcionavam sem a extensão continuam funcionando sem ela, como
-`chae = 7`, `mostrar chae`, `o brilho eh 42`, `oi`, `obrigado` e as
-frases de conversa da seção 17.
-
-### Limites honestos da multiUM
-
-- Comandos ligados por `e` dentro do corpo de uma linha só de `se`,
-  `enquanto`, `repete` ou `para cada` ainda não são separados no
-  núcleo: `repete 2 vezes: mostra "oi" e mostra "tchau"` produz erro
-  orientando a escrever o bloco em várias linhas, com os comandos
-  ligados dentro dele e `fim` no fim. No Univerdroid, essa forma é
-  separada de maneira parcial e o resultado pode diferir; a forma em
-  várias linhas é a recomendada nos dois.
-- A correção de digitação vale somente com distância de uma letra, em
-  palavra-chave de cinco letras ou mais e em posição de
-  palavra-chave. Erro maior continua sendo erro normal, com linha e
-  orientação.
-- No Univerdroid, `chae e 7` e `chae igual 7` sem aspas são formas
-  ambíguas — guardar um valor ou comparar — e produzem erro em
-  português com as opções; no núcleo, são atribuição. A forma com
-  aspas, `"chae" e (7)`, e a forma `chae eh 7` funcionam nos dois.
-- Textos entre aspas, nomes entre aspas e comentários nunca são
-  alterados pela normalização, em nenhum dos dois interpretadores.
 
 ---
 

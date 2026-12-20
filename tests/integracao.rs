@@ -485,7 +485,7 @@ fn exemplo_multi_um_responde_o_documentado() {
     assert!(ok, "{}", erro);
     assert_eq!(
         saida,
-        "7\nOi! Que bom te ver.\noi\ntchau\nmadoka\n7\nbrilhou\n8\nDe nada!\n0.6.0\n"
+        "7\nOi! Que bom te ver.\noi\ntchau\nmadoka\n7\nbrilhou\n8\nDe nada!\n0.7.0\n"
     );
     let (saida, _, ok) = rodar_com_entrada(&["verificar", "exemplos/multi-um.um"], "");
     assert!(ok);
@@ -514,7 +514,7 @@ fn cli_multi_um_normaliza_sem_executar_em_qualquer_caixa() {
         (vec!["importar", "+", "multiUM"], "importar + \"multiUM\""),
         (vec!["import", "+", "multiUm"], "multiUM"),
         (vec!["bibliotecas"], "multiUM"),
-        (vec!["--versao"], "0.6.0"),
+        (vec!["--versao"], "0.7.0"),
     ] {
         let saida = um()
             .args(&args)
@@ -573,19 +573,151 @@ fn conversa_interativa_multi_um_persiste_na_sessao() {
     assert!(saida.contains("Oi! Que bom te ver."), "{}", saida);
 }
 
+
+// ---- extensao video (v0.7.0) ----
+
+#[test]
+fn video_sem_importar_erro_ensina_e_com_importar_salva_mp4() {
+    let pasta = pasta_temporaria("video");
+    // Sem importar, a magia da extensao da erro ensinando a importar.
+    let sem_importar = pasta.join("sem-importar.um");
+    std::fs::write(&sem_importar, "mostrar (video_novo(64, 64, 10))\n").unwrap();
+    let saida = um()
+        .args(["rodar", sem_importar.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(!saida.status.success());
+    let erro = String::from_utf8_lossy(&saida.stderr);
+    assert!(erro.contains("importar + \"video\""), "{}", erro);
+
+    // Com importar (sem aspas), desenha e conta os quadros; salvar em
+    // MP4 de verdade somente quando o ffmpeg esta presente.
+    let programa = pasta.join("filme.um");
+    std::fs::write(
+        &programa,
+        "importar + video\n\
+         a \"filme\" eh igual a (video_novo(64, 64, 10))\n\
+         a \"quadro\" eh igual a (0)\n\
+         enquanto (quadro menor que 5)\n\
+           video_fundo(filme, \"#04040f\")\n\
+           video_circulo(filme, 10 + quadro * 10, 32, 8, \"rosa\")\n\
+           video_anel(filme, 32, 32, 20, \"#ffffff80\", 2)\n\
+           video_linha(filme, 0, 63, 63, 0, \"amarelo\")\n\
+           video_retangulo(filme, 4, 4, 10, 8, \"verde\")\n\
+           video_ponto(filme, 32, 32, \"branco\", 4)\n\
+           video_quadro(filme)\n\
+           mudar \"quadro\" para (quadro + 1)\n\
+         fim\n\
+         mostrar (video_quadros(filme))\n\
+         mostrar (video_salvar(filme, \"filme.mp4\"))\n",
+    )
+    .unwrap();
+    // verificar reconhece a extensao oficial sem executar.
+    let (saida, erro, ok) =
+        rodar_com_entrada(&["verificar", programa.to_str().unwrap()], "");
+    assert!(ok, "{}", erro);
+    assert!(saida.contains("Verificação concluída:"), "{}", saida);
+
+    if Command::new("ffmpeg").arg("-version").output().is_err() {
+        // Sem ffmpeg, o programa deve falhar com o erro que ensina a
+        // instalar, sem deixar arquivo vazio.
+        let saida = um()
+            .args(["rodar", programa.to_str().unwrap()])
+            .current_dir(&pasta)
+            .env("UM_HOME", pasta.join("home"))
+            .output()
+            .unwrap();
+        assert!(!saida.status.success());
+        let erro = String::from_utf8_lossy(&saida.stderr);
+        assert!(erro.contains("pkg install ffmpeg"), "{}", erro);
+        assert!(!pasta.join("filme.mp4").exists());
+        return;
+    }
+    let saida = um()
+        .args(["rodar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(
+        saida.status.success(),
+        "{}",
+        String::from_utf8_lossy(&saida.stderr)
+    );
+    let texto = String::from_utf8_lossy(&saida.stdout);
+    assert!(texto.lines().next() == Some("5"), "{}", texto);
+    assert!(texto.contains("filme.mp4"), "{}", texto);
+    let bytes = std::fs::read(pasta.join("filme.mp4")).unwrap();
+    assert!(!bytes.is_empty());
+    assert_eq!(&bytes[4..8], b"ftyp");
+    // Quando o ffprobe esta presente, ele confirma o H.264 e os quadros.
+    if let Ok(probe) = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name,width,height,nb_frames",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(pasta.join("filme.mp4"))
+        .output()
+    {
+        if probe.status.success() {
+            let info = String::from_utf8_lossy(&probe.stdout);
+            assert!(info.contains("codec_name=h264"), "{}", info);
+            assert!(info.contains("width=64"), "{}", info);
+            assert!(info.contains("height=64"), "{}", info);
+            assert!(info.contains("nb_frames=5"), "{}", info);
+        }
+    }
+}
+
+#[test]
+fn cli_lista_e_confirma_extensao_video() {
+    let pasta = pasta_temporaria("cli-video");
+    for (args, esperado) in [
+        (vec!["importar", "+", "video"], "importar + \"video\""),
+        (vec!["import", "+", "video"], "video"),
+        (vec!["bibliotecas"], "video"),
+        (vec!["--ajuda"], "video"),
+    ] {
+        let saida = um()
+            .args(&args)
+            .current_dir(&pasta)
+            .env("UM_HOME", pasta.join("home"))
+            .output()
+            .unwrap();
+        assert!(
+            saida.status.success(),
+            "{:?}: {}",
+            args,
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&saida.stdout).contains(esperado),
+            "{:?}",
+            args
+        );
+    }
+}
+
 #[test]
 fn manifesto_univerdroid_e_catalogo_presentes() {
     let manifesto = std::fs::read_to_string("univerdroid.json").unwrap();
-    assert!(manifesto.contains("\"versao_um\": \"0.6.0\""), "{}", manifesto);
-    assert!(manifesto.contains("\"nucleo_minimo\": \"0.6.0\""));
+    assert!(manifesto.contains("\"versao_um\": \"0.7.0\""), "{}", manifesto);
+    assert!(manifesto.contains("\"nucleo_minimo\": \"0.7.0\""));
     assert!(manifesto.contains(
-        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk"
+        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.7.0/Univerdroid.apk"
     ));
     assert!(manifesto.contains(
         "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md"
     ));
     assert!(manifesto.contains("\"unispeak\""));
     assert!(manifesto.contains("\"multiUM\""), "{}", manifesto);
+    assert!(manifesto.contains("\"video\""), "{}", manifesto);
     assert!(manifesto.contains("frases_conversa"));
     let catalogo = std::fs::read_to_string("catalogo.json").unwrap();
     for nome in ["discord", "telegram", "banco"] {

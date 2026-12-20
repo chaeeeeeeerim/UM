@@ -2,8 +2,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { criarUM, normalizarUnispeak, traduzirLinha, mapaUnispeakCompleto } =
-  require('../assets/www/um.js');
+const { criarUM, normalizarUnispeak, traduzirLinha, mapaUnispeakCompleto,
+  VERSAO_UM, NUCLEO } = require('../assets/www/um.js');
 const { converterPython } = require('../assets/www/py2um.js');
 
 let passaram = 0, falharam = 0;
@@ -384,6 +384,28 @@ const exemplo = nome =>
         out.length === 1 && out[0].includes('<!DOCTYPE html>') &&
         out[0].includes('<title>x</title>'), true);
     }
+  }
+
+  // UM 0.7.0: versao/nucleo, trigonometria e extensao video (detalhes
+  // em tests/teste-video.js)
+  {
+    confere('versao UM 0.7.0 / nucleo 7', [VERSAO_UM, NUCLEO], ['0.7.0', 7]);
+    const { host, out } = hostBase();
+    await criarUM(host).rodar(
+      'mostrar (seno(pi() / 2))\nmostrar (cosseno(0))\n' +
+      'importar + video\n' +
+      'a "filme" eh igual a (video_novo(64, 64, 30))\n' +
+      'video_fundo(filme, "#050510")\nvideo_quadro(filme)\n' +
+      'mostrar (video_quadros(filme))');
+    confere('seno/cosseno/pi e video sem aspas', out, ['1', '1', '1']);
+    let erro = '';
+    try {
+      await criarUM(hostBase().host).rodar(
+        'importar + "video"\na "f" eh igual a (video_novo(16, 16, 10))\n' +
+        'video_quadro(f)\nvideo_salvar(f, "x.mp4")');
+    } catch (e) { erro = e.message; }
+    confere('video_salvar sem host nao simula MP4',
+      /Univerdroid no Android/.test(erro) && /ffmpeg/.test(erro), true);
   }
 
   console.log('\n' + passaram + ' passaram, ' + falharam + ' falharam');

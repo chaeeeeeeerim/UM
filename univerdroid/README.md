@@ -2,7 +2,7 @@
 
 App Android da University M+ (UM), estilo Pydroid: editor, terminal,
 arquivos `.um`, bibliotecas, manual completo e atualizações pelo GitHub.
-Pacote `com.chaeeeeeeerim.univerdroid`, versão 1.1.0 (versionCode 3),
+Pacote `com.chaeeeeeeerim.univerdroid`, versão 1.2.0 (versionCode 4),
 minSdk 26, target 34.
 Sem serviços/fontes do Google, sem emoji de teclado na UI (ícones SVG
 desenhados); launcher é o ícone maximalista oficial da UM.
@@ -25,13 +25,34 @@ que produz `7`, `mostra "oi" e mostra "tchau"` e expressão solta
 mostrando o resultado. Nome e texto entre aspas nunca são corrigidos;
 forma ambígua produz erro em português com as opções. Sem importar,
 truque reconhecível produz erro ensinando a importar, sem executar.
-As magias `multiUM_versao()` (devolve `0.6.0`, a versão da UM) e
+As magias `multiUM_versao()` (devolve a versão da UM) e
 `multiUM_normalizar(texto)` ficam disponíveis após o import, como no
 núcleo Rust, e o exemplo `exemplos/multi-um.um` produz no aplicativo a
 mesma saída documentada para o núcleo. Limites do aplicativo: `chae e
 7` e `chae igual 7` sem aspas são ambíguos aqui (erro com opções; no
 núcleo são atribuição) e comandos ligados com `and`/`y` ainda não são
 separados.
+
+A versão 1.2.0 (UM 0.7.0) acrescenta a extensão oficial `video` e as
+utilidades `seno`, `cosseno`, `tangente` e `pi()` (radianos; aliases
+`sin`/`cos`/`tan`/`coseno`). Com `importar + "video"` (aspas opcionais)
+o programa desenha quadros num framebuffer RGBA próprio do interpretador
+JS — `video_novo(largura, altura, fps)`, `video_fundo`, `video_ponto`,
+`video_circulo`, `video_anel`, `video_linha`, `video_retangulo`,
+`video_quadro`, `video_quadros` e `video_salvar(filme, "nome.mp4")`,
+com cores nomeadas em português ou hexadecimal (`#rgb`, `#rrggbb`,
+`#rrggbbaa`), largura/altura pares de 16 a 1280, fps de 1 a 60 e no
+máximo 1800 quadros — e cada quadro vai em base64 pela ponte para o
+Android, onde `MediaCodec` (AVC/H.264, formato de cor flexível ou
+semiplanar conforme o aparelho, conversão RGBA para YUV420 pelos planos
+do `Image` de entrada) e `MediaMuxer` geram o MP4 de verdade, salvo em
+`programas/` com botões de abrir e compartilhar no terminal e na tela
+Arquivos. Sem o host Android (Node ou navegador), desenho e contagem
+funcionam, mas `video_salvar` dá erro claro dizendo que gerar MP4
+precisa do Univerdroid no Android ou da UM no Termux com `ffmpeg` —
+nenhum arquivo é simulado. A codificação no aparelho ainda não foi
+confirmada em um telefone real; o que está provado aqui é a compilação
+e os testes do desenho/quadros fora do Android.
 
 ## Estrutura
 
@@ -41,11 +62,12 @@ separados.
   via `ServerSocket`, seletor de arquivos do sistema, tokens, download e
   instalação de APK) e `ApkProvider` (serve o APK baixado ao instalador).
 - `assets/www/` — a interface e o núcleo:
-  - `um.js` — interpretador UM 0.6.0 reutilizável (Node e navegador):
+  - `um.js` — interpretador UM 0.7.0 reutilizável (Node e navegador):
     caixinhas/fichinhas ligadas, listas de 1, mapas/JSON, magias/recursão,
-    tentar/pegar, perguntar, utilidades, `importar` bibliotecas,
-    extensões `estilo`/`servidor`/`unispeak`/`multiUM`, conversa
-    natural, EN/ES.
+    tentar/pegar, perguntar, utilidades (incluindo
+    `seno`/`cosseno`/`tangente`/`pi()` em radianos), `importar`
+    bibliotecas, extensões `estilo`/`servidor`/`unispeak`/`multiUM`/
+    `video`, conversa natural, EN/ES.
   - `py2um.js` — conversor Python→UM reutilizável (o coordenador pode
     copiar para o repo em `univerdroid/`).
   - `app.js`, `index.html`, `style.css` — telas: Editor (linhas + destaque),
@@ -57,9 +79,11 @@ separados.
     banco/discord/telegram). O manual embutido é cópia do
     `dicionary.md` da raiz do repositório.
 - `assets-src/` — cópias do repo UM usadas no embutido.
-- `tests/teste.js` — `node tests/teste.js` (63 testes) e
+- `tests/teste.js` — `node tests/teste.js` (66 testes),
   `tests/teste-multi-um.js` — `node tests/teste-multi-um.js`
-  (90 testes da extensão multiUM).
+  (90 testes da extensão multiUM) e `tests/teste-video.js` —
+  `node tests/teste-video.js` (75 testes da extensão video e da
+  trigonometria, com host falso capturando os quadros).
 - `build-apk.sh` — aapt2 → javac → d8 → zipalign → apksigner, reutilizando
   toolchain e `debug.keystore` de `~/workspace/kaname-apk-space/tools/`
   (nenhum keystore novo). Saída em `build/Univerdroid.apk` e cópia em
@@ -86,10 +110,10 @@ apelidos novos de sintaxe conhecidos pelo núcleo.
 Limite: sintaxe nova da linguagem (construção que o núcleo JS não conhece)
 não entra por download. Para isso o manifesto declara `nucleo_minimo`
 (texto de versão, comparado com a versão da UM embutida, ou inteiro;
-núcleo deste app = 6, UM 0.6.0) ou `versao_app_minima`; se for maior
+núcleo deste app = 7, UM 0.7.0) ou `versao_app_minima`; se for maior
 que o app, aparece o botão "Baixar APK novo" (`url_apk`), que baixa e
-abre o instalador. Assim, o aplicativo 1.1.0 com o manifesto da
-v0.6.0 não pede APK novo, e um aplicativo anterior, de núcleo menor,
+abre o instalador. Assim, o aplicativo 1.2.0 com o manifesto da
+v0.7.0 não pede APK novo, e um aplicativo anterior, de núcleo menor,
 oferece o APK novo. Arquivos e bibliotecas do usuário ficam.
 
 ## Formato esperado do unispeak.json

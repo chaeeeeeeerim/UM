@@ -12,7 +12,8 @@ programa. A partir da versão 0.5.0, a UM também entende frases de
 conversa natural e, com a extensão UniSpeakEngine, programas em
 francês, alemão, italiano e holandês. A partir da versão 0.6.0, com a
 extensão multiUM, a UM também valida variações de escrita e aceita
-truques rápidos de atribuição.
+truques rápidos de atribuição. A partir da versão 0.7.0, com a
+extensão video, a UM também desenha quadros e gera vídeos MP4.
 
 A linguagem foi criada para ensinar programação a pessoas sem experiência
 prévia e, ao mesmo tempo, permitir o desenvolvimento de programas reais:
@@ -116,12 +117,48 @@ O programa acima produz `7`, `oi`, `tchau` e `8`. Também valem
 `"nome" é "madoka"`, `mostrar chae` sem parênteses e expressão solta
 apresentando o resultado. Exemplo executável:
 `um rodar exemplos/multi-um.um`. As magias `multiUM_versao()` (devolve
-`0.6.0`) e `multiUM_normalizar(texto)` ficam disponíveis depois do
+`0.7.0`) e `multiUM_normalizar(texto)` ficam disponíveis depois do
 import, e o comando `um multiUM programa.um` imprime o programa
 normalizado para a forma canônica, sem executar. Sem importar a
 extensão, truque reconhecível produz erro em português ensinando a
 importar, sem executar nada. Detalhes e limites na seção 19 do
 [dicionary.md](dicionary.md).
+
+### video: desenhar quadros e gerar MP4 (v0.7.0)
+
+Com a quinta extensão oficial importada — `importar + "video"` ou
+`importar + video` —, o programa desenha quadros um a um e salva um
+vídeo MP4 (H.264), sem sair da UM:
+
+```um
+importar + "video"
+
+a "filme" eh igual a (video_novo(720, 720, 30))
+repetir (180) vezes:
+  video_fundo(filme, "#050510")
+  video_circulo(filme, 360, 360, 40, "rosa")
+  video_ponto(filme, 100, 120, "branco")
+  video_quadro(filme)
+fim
+video_salvar(filme, "meu-video.mp4")
+```
+
+As magias são `video_novo`, `video_fundo`, `video_ponto`,
+`video_circulo`, `video_anel`, `video_linha`, `video_retangulo`,
+`video_quadro`, `video_quadros` e `video_salvar`, com cores nomeadas
+em português e hexadecimal com transparência (`"#ff2e8880"`). O
+exemplo completo é `exemplos/galaxia-colorida.um`: uma galáxia
+espiral colorida girando, estrela por estrela, gerando
+`galaxia-colorida.mp4` (720x720, 30 quadros por segundo, 6 segundos).
+No Termux, a codificação utiliza o `ffmpeg` do sistema
+(`pkg install ffmpeg`); sem ele, `video_salvar` informa a limitação
+sem fingir que salvou. No Univerdroid, a codificação é feita no
+próprio aparelho e o arquivo é salvo na pasta do aplicativo. Limites:
+dimensões pares entre 16 e 1280, 1 a 60 quadros por segundo e no
+máximo 1800 quadros. Detalhes na seção 20 do
+[dicionary.md](dicionary.md). As utilidades `seno`, `cosseno`,
+`tangente` e `pi()` (ângulo em radianos) acompanham a extensão para o
+desenho com movimento circular.
 
 > Nota histórica: a linguagem foi anteriormente denominada Universal
 > Magical. O nome atual é University M+; a sigla UM, o comando `um` e a
@@ -160,6 +197,7 @@ um importar + "estilo"  # confirma uma extensão oficial
 um importar + "unispeak" # confirma a UniSpeakEngine (outras línguas)
 um unispeak programa.um # imprime o programa traduzido, sem executar
 um importar + "multiUM" # confirma a multiUM (variações e truques)
+um importar + "video"   # confirma a extensão de vídeo (MP4)
 um multiUM programa.um  # imprime o programa normalizado, sem executar
 um bibliotecas          # lista bibliotecas e extensões disponíveis
 um --ajuda              # apresenta a ajuda
@@ -231,6 +269,7 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 | `unispeak-frances.um` | Programa em francês com a UniSpeakEngine; a fofura traduzida responde 1000 |
 | `unispeak-alemao.um` | Programa em alemão com a UniSpeakEngine; a fofura traduzida responde 1000 |
 | `multi-um.um` | Extensão multiUM da v0.6.0: truques rápidos, `oie`, comandos ligados com `e`, `mostar`, expressão solta e `multiUM_versao()` |
+| `galaxia-colorida.um` | Extensão video da v0.7.0: galáxia espiral colorida girando, gerando `galaxia-colorida.mp4` (no Termux requer `ffmpeg`) |
 
 ## Funcionalidades disponíveis
 
@@ -272,9 +311,10 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
   único programa `.um`, gerando um único `.html` com CSS embutido),
   `servidor` (servidor HTTP local em localhost, rotas, página do estilo,
   arquivos estáticos e cliente `servidor_buscar`), `unispeak`
-  (UniSpeakEngine: outras línguas traduzidas por contexto) e `multiUM`
+  (UniSpeakEngine: outras línguas traduzidas por contexto), `multiUM`
   (variações de escrita validadas e truques rápidos normalizados para
-  a forma canônica), além de extensões próprias em
+  a forma canônica) e `video` (desenho de quadros e geração de MP4),
+  além de extensões próprias em
   `extensoes/<nome>.um`.
 - Terminal interativo com memória, verificação sintática com
   `um verificar` e mensagens de erro em português, com indicação de linha
@@ -295,6 +335,15 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
   depois do import; `um multiUM programa.um` normaliza sem executar.
   Sem importar, truque reconhecível produz erro ensinando a importar,
   sem executar.
+- video (v0.7.0): com `importar + "video"` (aspas opcionais), o
+  programa desenha quadros com `video_fundo`, `video_ponto`,
+  `video_circulo`, `video_anel`, `video_linha` e `video_retangulo`,
+  fecha cada quadro com `video_quadro` e salva um MP4 H.264 com
+  `video_salvar`. Cores nomeadas em português e hexadecimal com
+  transparência. No Termux, a codificação usa o `ffmpeg` do sistema
+  (`pkg install ffmpeg`); no Univerdroid, é feita no aparelho.
+  Exemplo: `exemplos/galaxia-colorida.um`. As utilidades `seno`,
+  `cosseno`, `tangente` e `pi()` acompanham a novidade.
 - Vários comandos na mesma linha (v0.5.1), em arquivo, no terminal e no
   Univerdroid, com ou sem ponto e vírgula como separador. O programa de
   referência inteiro em uma única linha, terminando em
@@ -305,7 +354,7 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 - Núcleo implementado em Rust, sem dependências externas, com executáveis
   prontos para Termux/aarch64 e Linux/x86_64.
 
-### Importadores, estilo, servidor local, UniSpeakEngine e multiUM
+### Importadores, estilo, servidor local, UniSpeakEngine, multiUM e video
 
 Biblioteca importa normal e extensão importa com o sinal de mais:
 
@@ -315,6 +364,7 @@ importar + "estilo"
 importar + "servidor"
 importar + "unispeak"
 importar + "multiUM"
+importar + "video"
 ```
 
 Com a extensão `estilo`, um único programa monta a página gráfica e gera
@@ -329,8 +379,10 @@ holandês (`um rodar exemplos/unispeak-frances.um`), e
 Com a extensão `multiUM`, variações de escrita são validadas e truques
 rápidos são normalizados para a forma canônica
 (`um rodar exemplos/multi-um.um`), e `um multiUM programa.um` mostra a
-normalização sem executar. A lista completa de bibliotecas e extensões
-é apresentada por `um bibliotecas`.
+normalização sem executar. Com a extensão `video`, o programa desenha
+quadros e gera um MP4 (`um rodar exemplos/galaxia-colorida.um`, com o
+`ffmpeg` instalado no Termux). A lista completa de bibliotecas e
+extensões é apresentada por `um bibliotecas`.
 
 ### Univerdroid: o aplicativo baixa as novidades do repositório
 
