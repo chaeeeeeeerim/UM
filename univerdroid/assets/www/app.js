@@ -1,7 +1,7 @@
 /* Univerdroid — interface. Ponte Android em window.Android; sem ela
    (navegador comum) usa memoria + fetch, pra testar a interface. */
 'use strict';
-const VERSAO_APP='1.0.1';
+const VERSAO_APP='1.1.0';
 const URL_MANIFESTO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/univerdroid.json';
 const URL_MANUAL_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md';
 const URL_UNISPEAK_PADRAO='https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/unispeak.json';
@@ -60,7 +60,7 @@ function mostrarTela(nome){
 
 /* ---------- editor ---------- */
 const codigoEl=$('codigo');
-const PALAVRAS=/\b(mostrar|se|senão|senao|então|entao|fim|enquanto|repetir|vezes|para cada|magia|devolver|tentar|pegar|importar|adicionar|mudar|existe|eh igual a|perguntar|sim|nao|nada|parar|continuar|dar erro|show|if|then|else|end|while|magic|return)\b/g;
+const PALAVRAS=/\b(multiUM|mostrar|mostra|mostre|se|senão|senao|então|entao|fim|enquanto|repetir|repete|repita|vezes|para cada|magia|devolver|tentar|pegar|importar|adicionar|adicione|mudar|muda|troque|existe|eh igual a|perguntar|pergunta|pergunte|cria|crie|guarda|guarde|sim|nao|nada|parar|continuar|dar erro|show|if|then|else|end|while|magic|return)\b/g;
 function destacar(){
   let texto=codigoEl.value;
   const linhas=texto.split('\n').length;
@@ -465,9 +465,37 @@ la "fofura" est egal a (5)
 afficher (fofura)
 \`\`\`
 `;
+const SUPLEMENTO_MULTIUM=`
+
+---
+
+## Extensao multiUM: variacoes e truques rapidos
+
+Com \`importar + "multiUM"\` (as aspas sao opcionais: \`importar + multiUM\`)
+a UM valida variacoes de escrita e libera truques rapidos:
+
+\`\`\`um
+importar + "multiUM"
+oie
+"chae" eh (7)
+mostrar (chae)
+mostra "oi" e mostra "tchau"
+chae + 1
+\`\`\`
+
+Ela entende saudacoes como oie e eae, gentilezas como por favor e
+valeu, "e" e "é" como "eh", igual e igual a, acento faltando ou
+sobrando em palavra-chave, verbos como mostre, crie, troque, guarde,
+pergunte, repita e adicione, e erro leve de digitacao em palavra
+longa, como mostar, criia e perguta. Nome e texto entre aspas nunca
+sao corrigidos. Sem importar, um truque reconhecivel da erro
+ensinando a importar, sem executar. A magia \`multiUM_versao()\`
+devolve a versao da extensao depois do import.
+`;
 function renderManual(){
   let texto=manualTexto;
   if(!/UniSpeak/i.test(texto))texto+=SUPLEMENTO_MANUAL;
+  if(!/multiUM/i.test(texto))texto+=SUPLEMENTO_MULTIUM;
   $('manual-versao').textContent='UM '+window.UM.VERSAO_UM+' · manual '+manualVersao;
   $('conteudo-manual').innerHTML=markdownParaHtml(texto);
 }
@@ -537,6 +565,7 @@ function mostrarVersoes(){
     ['Ultima UM no GitHub',manifesto?(manifesto.versao_um||'?'):'ainda nao baixado'],
     ['Manual',manualVersao],
     ['Linguas UniSpeak',unispeakBaixado?'baixadas do GitHub (FR/DE/IT/NL)':'embutidas (FR/DE/IT/NL)'],
+    ['Extensao multiUM','embutida (importar + "multiUM")'],
     ['Catalogo de bibliotecas',catalogo?'baixado do GitHub':'embutido']
   ];
   for(const[nome,valor]of linhas){
@@ -624,6 +653,7 @@ $('versao-app').textContent='UM '+window.UM.VERSAO_UM+' · app '+VERSAO_APP;
 abrirNoEditor('fofura.um',window.BUNDLED.exemplos.fofura||'mostrar ("Oi!")\n');
 imprimir('Univerdroid — terminal da University M+ (UM '+window.UM.VERSAO_UM+')','eco');
 imprimir('Escreva UM linha a linha, ou conversa: cria uma caixinha chamada "brilho" com o valor 7');
+imprimir('Com importar + "multiUM" ela aceita variacoes e truques: "chae" eh (7)');
 imprimir('Comandos: ajuda, caixinhas, sair');
 carregarCache();
 renderManual();

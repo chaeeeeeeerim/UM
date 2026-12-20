@@ -16,13 +16,13 @@ set -e
 
 cd "$(dirname "$0")"
 
-VERSAO="0.5.1"
+VERSAO="0.6.0"
 BASE_RELEASE="https://github.com/chaeeeeeeerim/UM/releases/download/v$VERSAO"
 
-# Assinaturas SHA-256 dos executáveis da release v0.5.1.
+# Assinaturas SHA-256 dos executáveis da release v0.6.0.
 # Se o arquivo obtido for diferente do esperado, a instalação é interrompida.
-SHA_TERMUX_AARCH64="d46ea7ba875e936a3cfb0d76b251190fe099863a4fc77027c6f6ecf664765d19"
-SHA_LINUX_X86_64="371f310b690ac558b91412474a5d346059f597bc1fc439ef6160b48a1ff66d58"
+SHA_TERMUX_AARCH64="4c048e8744d6286428571aa68a47eeb15bde41e704f3c6530f5ed7f3cdf0536a"
+SHA_LINUX_X86_64="94632ea85f6e2b184411b81249756a6019633a7f9c5db30955f99cbbaea3ba86"
 
 # --- onde instalar -------------------------------------------------------
 EH_TERMUX=""
@@ -102,7 +102,7 @@ instala_compilando() {
   chmod +x "$PASTA_BIN/um"
   cp bibliotecas/*.um "$PASTA_LIBS/"
   # Extensões próprias em arquivo (extensoes/*.um), se existirem; as
-  # oficiais estilo, servidor e unispeak são nativas do executável.
+  # oficiais estilo, servidor, unispeak e multiUM são nativas do executável.
   if [ -d extensoes ]; then cp extensoes/*.um "$PASTA_EXTS/" 2>/dev/null || true; fi
 }
 

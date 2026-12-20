@@ -258,7 +258,7 @@ public class MainActivity extends Activity {
             JSONObject o = new JSONObject();
             try {
                 o.put("pasta", raiz.getAbsolutePath());
-                o.put("versaoApp", "1.0.1");
+                o.put("versaoApp", "1.1.0");
             } catch (Exception e) { /* vazio */ }
             return o.toString();
         }
@@ -343,7 +343,7 @@ public class MainActivity extends Activity {
                 conn.setRequestMethod(metodo);
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(30000);
-                conn.setRequestProperty("User-Agent", "Univerdroid/1.0.1 (UM)");
+                conn.setRequestProperty("User-Agent", "Univerdroid/1.1.0 (UM)");
                 if (cabecalhosJson != null && !cabecalhosJson.isEmpty()) {
                     JSONObject cab = new JSONObject(cabecalhosJson);
                     Iterator<String> chaves = cab.keys();
@@ -379,7 +379,7 @@ public class MainActivity extends Activity {
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
                 conn.setConnectTimeout(15000);
                 conn.setReadTimeout(60000);
-                conn.setRequestProperty("User-Agent", "Univerdroid/1.0.1 (UM)");
+                conn.setRequestProperty("User-Agent", "Univerdroid/1.1.0 (UM)");
                 JSONObject arquivos = new JSONObject();
                 int total = 0;
                 try (ZipInputStream zip = new ZipInputStream(conn.getInputStream())) {

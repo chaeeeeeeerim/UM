@@ -93,7 +93,8 @@ da University M+ (UM).
   biblioteca da internet por URL, baixada com o `curl` do sistema somente
   do endereço exatamente escrito no programa e guardada em cache em
   `~/.um/bibliotecas/baixadas/`. Extensão importa com o sinal de mais
-  (`importar + "estilo"`, `importar + "servidor"`); as oficiais são
+  (`importar + "estilo"`, `importar + "servidor"`,
+  `importar + "unispeak"`, `importar + "multiUM"`); as oficiais são
   nativas do núcleo e suas magias só destravam depois do import, com erro
   em português e orientação exata quando chamadas sem importar. Extensão
   própria é `extensoes/<nome>.um` escrita em UM. Importar duas vezes não
@@ -132,6 +133,42 @@ da University M+ (UM).
   resolve ambiguidades entre línguas como `si`; um programa tem uma
   língua predominante do mapa. `um unispeak arquivo.um` imprime o
   programa traduzido para o português canônico, sem executar.
+- **multiUM (v0.6.0).** A quarta extensão oficial,
+  `importar + "multiUM"` (aspas opcionais, caixa variada, também
+  `import + multiUM` em inglês e espanhol), valida variações de
+  escrita e libera truques rápidos, normalizando o programa para a
+  forma canônica antes da análise sintática, como a UniSpeakEngine faz
+  com outras línguas. Validações: saudações `oie`/`ola`/`olá`/`eae`/
+  `ei`/`opa`, gentilezas `por favor`/`obrigado`/`obrigada`/`valeu`/
+  `tchau`, `e` e `é` como `eh`, `igual`/`igual a`/`eh igual a`, acento
+  faltando ou sobrando em palavra-chave, verbos `mostra`/`mostre`,
+  `cria`/`crie`, `muda`/`mude`/`troca`/`troque`, `guarda`/`guarde`,
+  `pergunta`/`pergunte`, `repete`/`repita`, `adiciona`/`adicione` e
+  erro leve de digitação (distância de edição 1, palavra-chave de
+  cinco letras ou mais, somente em posição de palavra-chave, como
+  `mostar`, `criia`, `perguta`). Truques: `"chae" eh (7)`, `chae eh 7`,
+  `chae = 7`, `"chae" = (7)`, `"chae" e (7)`, `"chae" é "madoka"`,
+  `mostrar chae` sem parênteses, comandos ligados por `e`
+  (`mostra "oi" e mostra "tchau"`) e expressão solta apresentando o
+  resultado. A normalização atua somente fora de aspas: textos, nomes
+  entre aspas e comentários nunca são alterados, e nome definido no
+  programa ou na sessão nunca é corrigido. Forma ambígua produz erro
+  em português, com linha e opções, sem adivinhar. Sem importar,
+  truque reconhecível produz erro em português ensinando
+  `importar + "multiUM"`, sem executar nada, nem as linhas anteriores;
+  formas que já funcionavam sem a extensão não mudam. As magias
+  `multiUM_versao()` (devolve a versão da UM) e
+  `multiUM_normalizar(texto)` só existem depois do import, e
+  `um multiUM programa.um` imprime a normalização sem executar.
+  Núcleo Rust e interpretador JavaScript do Univerdroid devem manter
+  paridade: o exemplo `exemplos/multi-um.um` produz a mesma saída nos
+  dois, e toda forma nova da multiUM exige testes nas duas suítes
+  (`cargo test`, `node univerdroid/tests/teste.js` e
+  `node univerdroid/tests/teste-multi-um.js`), registro na seção 19 e
+  na tabela da seção 15 do `dicionary.md` e atualização do manifesto
+  (extensão listada e exemplo incluído). Diferenças conhecidas entre
+  os interpretadores devem constar como limites honestos no
+  dicionário, nunca como comportamento silencioso.
 - **Vários comandos na mesma linha (v0.5.1).** O núcleo Rust e o
   interpretador JavaScript do Univerdroid aceitam vários comandos em uma
   única linha, em arquivo, no terminal interativo e no aplicativo, com
@@ -204,6 +241,10 @@ cargo build --release
 ./target/release/um rodar exemplos/fofura.um
 ./target/release/um rodar exemplos/unispeak-frances.um
 ./target/release/um unispeak exemplos/unispeak-alemao.um
+./target/release/um rodar exemplos/multi-um.um
+./target/release/um multiUM exemplos/multi-um.um
+node univerdroid/tests/teste.js
+node univerdroid/tests/teste-multi-um.js
 ./target/release/um verificar exemplos/discord.um
 bash -n install.sh
 UM_PREFIX=/tmp/um-teste bash install.sh

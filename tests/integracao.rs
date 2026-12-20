@@ -476,18 +476,116 @@ fn cli_unispeak_traduz_sem_executar() {
     assert!(saida.contains("cria um caixinha chamada \"fofura\""), "{}", saida);
 }
 
+
+// ---- extensao multiUM (v0.6.0) ----
+
+#[test]
+fn exemplo_multi_um_responde_o_documentado() {
+    let (saida, erro, ok) = rodar_com_entrada(&["rodar", "exemplos/multi-um.um"], "");
+    assert!(ok, "{}", erro);
+    assert_eq!(
+        saida,
+        "7\nOi! Que bom te ver.\noi\ntchau\nmadoka\n7\nbrilhou\n8\nDe nada!\n0.6.0\n"
+    );
+    let (saida, _, ok) = rodar_com_entrada(&["verificar", "exemplos/multi-um.um"], "");
+    assert!(ok);
+    assert!(saida.contains("Verificação concluída:"), "{}", saida);
+}
+
+#[test]
+fn cli_multi_um_normaliza_sem_executar_em_qualquer_caixa() {
+    for comando in ["multiUM", "multiUm", "MULTIUM"] {
+        let (saida, erro, ok) =
+            rodar_com_entrada(&[comando, "exemplos/multi-um.um"], "");
+        assert!(ok, "{}: {}", comando, erro);
+        assert!(saida.contains("importar + \"multiUM\""), "{}", saida);
+        assert!(
+            saida.contains("a \"chae\" eh igual a (7)"),
+            "{}",
+            saida
+        );
+        assert!(saida.contains("mostrar (chae + 1)"), "{}", saida);
+        // Normalizar nao executa: nenhuma linha e somente a saida 7.
+        assert!(!saida.lines().any(|linha| linha == "7"), "{}", saida);
+    }
+    // Importar e listar a extensao pela interface de linha de comando.
+    let pasta = pasta_temporaria("cli-multi-um");
+    for (args, esperado) in [
+        (vec!["importar", "+", "multiUM"], "importar + \"multiUM\""),
+        (vec!["import", "+", "multiUm"], "multiUM"),
+        (vec!["bibliotecas"], "multiUM"),
+        (vec!["--versao"], "0.6.0"),
+    ] {
+        let saida = um()
+            .args(&args)
+            .current_dir(&pasta)
+            .env("UM_HOME", pasta.join("home"))
+            .output()
+            .unwrap();
+        assert!(
+            saida.status.success(),
+            "{:?}: {}",
+            args,
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&saida.stdout).contains(esperado),
+            "{:?}",
+            args
+        );
+    }
+}
+
+#[test]
+fn multi_um_sem_importar_erro_ensina_e_nao_executa() {
+    let pasta = pasta_temporaria("multi-um-sem-importar");
+    let programa = pasta.join("truque.um");
+    std::fs::write(
+        &programa,
+        "mostrar \"antes\"\n\"chae\" eh (7)\nmostrar (chae)\n",
+    )
+    .unwrap();
+    let saida = um()
+        .args(["rodar", programa.to_str().unwrap()])
+        .current_dir(&pasta)
+        .env("UM_HOME", pasta.join("home"))
+        .output()
+        .unwrap();
+    assert!(!saida.status.success());
+    assert_eq!(String::from_utf8_lossy(&saida.stdout), "");
+    let erro = String::from_utf8_lossy(&saida.stderr);
+    assert!(erro.contains("multiUM"), "{}", erro);
+    assert!(erro.contains("importar + \"multiUM\""), "{}", erro);
+}
+
+#[test]
+fn conversa_interativa_multi_um_persiste_na_sessao() {
+    // Sem importar, o truque ensina; depois de importar, o truque exato
+    // de Andrew e a expressao solta funcionam na mesma sessao.
+    let (saida, erro, ok) = rodar_com_entrada(
+        &[],
+        "\"chae\" eh (7)\nimportar + multiUM\n\"chae\" eh (7)\nmostrar (chae)\nchae + 1\noie\nsair\n",
+    );
+    assert!(ok, "{}", erro);
+    assert!(saida.contains("importar + \"multiUM\""), "{}", saida);
+    assert!(saida.contains("> 7\n"), "{}", saida);
+    assert!(saida.contains("> 8\n"), "{}", saida);
+    assert!(saida.contains("Oi! Que bom te ver."), "{}", saida);
+}
+
 #[test]
 fn manifesto_univerdroid_e_catalogo_presentes() {
     let manifesto = std::fs::read_to_string("univerdroid.json").unwrap();
-    assert!(manifesto.contains("\"versao_um\": \"0.5.1\""), "{}", manifesto);
-    assert!(manifesto.contains("\"nucleo_minimo\": \"0.5.1\""));
+    assert!(manifesto.contains("\"versao_um\": \"0.6.0\""), "{}", manifesto);
+    assert!(manifesto.contains("\"nucleo_minimo\": \"0.6.0\""));
     assert!(manifesto.contains(
-        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk"
+        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk"
     ));
     assert!(manifesto.contains(
         "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md"
     ));
     assert!(manifesto.contains("\"unispeak\""));
+    assert!(manifesto.contains("\"multiUM\""), "{}", manifesto);
     assert!(manifesto.contains("frases_conversa"));
     let catalogo = std::fs::read_to_string("catalogo.json").unwrap();
     for nome in ["discord", "telegram", "banco"] {

@@ -10,7 +10,9 @@ inglês e espanhol são reconhecidos como formas alternativas das mesmas
 palavras-chave, e os três idiomas podem ser combinados em um mesmo
 programa. A partir da versão 0.5.0, a UM também entende frases de
 conversa natural e, com a extensão UniSpeakEngine, programas em
-francês, alemão, italiano e holandês.
+francês, alemão, italiano e holandês. A partir da versão 0.6.0, com a
+extensão multiUM, a UM também valida variações de escrita e aceita
+truques rápidos de atribuição.
 
 A linguagem foi criada para ensinar programação a pessoas sem experiência
 prévia e, ao mesmo tempo, permitir o desenvolvimento de programas reais:
@@ -86,6 +88,41 @@ significa acrescentar uma entrada nesse arquivo. Sem importar a
 extensão, palavra estrangeira continua sendo erro normal. Detalhes na
 seção 18 do [dicionary.md](dicionary.md).
 
+### multiUM: variações de escrita e truques rápidos (v0.6.0)
+
+Com a quarta extensão oficial importada — `importar + "multiUM"` ou
+`importar + multiUM`, em qualquer caixa, também `import + multiUM` —,
+o programa pode ser escrito do jeito da pessoa: saudações como `oie`
+e `eae`, gentilezas como `por favor`, `obrigada` e `valeu`, `e` e `é`
+como `eh`, `igual` e `igual a`, acento faltando ou sobrando em
+palavra-chave, verbos como `mostre`, `crie`, `mude`, `troque`,
+`guarde`, `pergunte`, `repita` e `adicione`, e erro leve de digitação
+em palavra-chave longa, como `mostar`, `criia` e `perguta`. Nome e
+texto entre aspas nunca são corrigidos, e forma ambígua produz erro
+em português com as opções, sem adivinhar.
+
+Os truques rápidos permitem guardar e mostrar de forma curta:
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+mostra "oi" e mostra "tchau"
+chae + 1
+```
+
+O programa acima produz `7`, `oi`, `tchau` e `8`. Também valem
+`chae eh 7`, `chae = 7`, `"chae" = (7)`, `"chae" e (7)`,
+`"nome" é "madoka"`, `mostrar chae` sem parênteses e expressão solta
+apresentando o resultado. Exemplo executável:
+`um rodar exemplos/multi-um.um`. As magias `multiUM_versao()` (devolve
+`0.6.0`) e `multiUM_normalizar(texto)` ficam disponíveis depois do
+import, e o comando `um multiUM programa.um` imprime o programa
+normalizado para a forma canônica, sem executar. Sem importar a
+extensão, truque reconhecível produz erro em português ensinando a
+importar, sem executar nada. Detalhes e limites na seção 19 do
+[dicionary.md](dicionary.md).
+
 > Nota histórica: a linguagem foi anteriormente denominada Universal
 > Magical. O nome atual é University M+; a sigla UM, o comando `um` e a
 > extensão `.um` foram mantidos.
@@ -122,6 +159,8 @@ um importar "discord"   # instala e reconhece uma biblioteca oficial
 um importar + "estilo"  # confirma uma extensão oficial
 um importar + "unispeak" # confirma a UniSpeakEngine (outras línguas)
 um unispeak programa.um # imprime o programa traduzido, sem executar
+um importar + "multiUM" # confirma a multiUM (variações e truques)
+um multiUM programa.um  # imprime o programa normalizado, sem executar
 um bibliotecas          # lista bibliotecas e extensões disponíveis
 um --ajuda              # apresenta a ajuda
 ```
@@ -191,6 +230,7 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 | `servidor-local.um` | Página da extensão estilo servida no localhost pela extensão servidor |
 | `unispeak-frances.um` | Programa em francês com a UniSpeakEngine; a fofura traduzida responde 1000 |
 | `unispeak-alemao.um` | Programa em alemão com a UniSpeakEngine; a fofura traduzida responde 1000 |
+| `multi-um.um` | Extensão multiUM da v0.6.0: truques rápidos, `oie`, comandos ligados com `e`, `mostar`, expressão solta e `multiUM_versao()` |
 
 ## Funcionalidades disponíveis
 
@@ -229,14 +269,32 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 - Extensões importadas com o sinal de mais (`importar + "nome"`), cujas
   magias só ficam disponíveis depois do import. As oficiais são `estilo`
   (HTML e CSS misturados na UM: imagens, cores e páginas gráficas em um
-  único programa `.um`, gerando um único `.html` com CSS embutido) e
+  único programa `.um`, gerando um único `.html` com CSS embutido),
   `servidor` (servidor HTTP local em localhost, rotas, página do estilo,
-  arquivos estáticos e cliente `servidor_buscar`) e `unispeak`
-  (UniSpeakEngine: outras línguas traduzidas por contexto), além de
-  extensões próprias em `extensoes/<nome>.um`.
+  arquivos estáticos e cliente `servidor_buscar`), `unispeak`
+  (UniSpeakEngine: outras línguas traduzidas por contexto) e `multiUM`
+  (variações de escrita validadas e truques rápidos normalizados para
+  a forma canônica), além de extensões próprias em
+  `extensoes/<nome>.um`.
 - Terminal interativo com memória, verificação sintática com
   `um verificar` e mensagens de erro em português, com indicação de linha
   e orientação de correção.
+- multiUM (v0.6.0): com `importar + "multiUM"` (aspas opcionais,
+  qualquer caixa, também `import + multiUM`), valida variações de
+  escrita — `oie`/`ola`/`olá`/`eae`/`ei`/`opa`, `por favor`,
+  `obrigado`/`obrigada`/`valeu`/`tchau`, `e` e `é` como `eh`, `igual`
+  e `igual a`, acento faltando ou sobrando, `mostre`, `crie`, `mude`,
+  `troque`, `guarde`, `pergunte`, `repita`, `adicione` e erro leve de
+  digitação em palavra-chave longa (`mostar`, `criia`, `perguta`), sem
+  corrigir nome nem texto entre aspas e sem adivinhar forma ambígua —
+  e libera truques rápidos: `"chae" eh (7)` com `mostrar (chae)`
+  produzindo `7`, `chae eh 7`, `chae = 7`, `"chae" = (7)`,
+  `"chae" e (7)`, `"nome" é "madoka"`, `mostrar chae` sem parênteses,
+  `mostra "oi" e mostra "tchau"` e expressão solta mostrando o
+  resultado. Magias `multiUM_versao()` e `multiUM_normalizar(texto)`
+  depois do import; `um multiUM programa.um` normaliza sem executar.
+  Sem importar, truque reconhecível produz erro ensinando a importar,
+  sem executar.
 - Vários comandos na mesma linha (v0.5.1), em arquivo, no terminal e no
   Univerdroid, com ou sem ponto e vírgula como separador. O programa de
   referência inteiro em uma única linha, terminando em
@@ -247,7 +305,7 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 - Núcleo implementado em Rust, sem dependências externas, com executáveis
   prontos para Termux/aarch64 e Linux/x86_64.
 
-### Importadores, estilo, servidor local e UniSpeakEngine
+### Importadores, estilo, servidor local, UniSpeakEngine e multiUM
 
 Biblioteca importa normal e extensão importa com o sinal de mais:
 
@@ -256,6 +314,7 @@ importar "discord"
 importar + "estilo"
 importar + "servidor"
 importar + "unispeak"
+importar + "multiUM"
 ```
 
 Com a extensão `estilo`, um único programa monta a página gráfica e gera
@@ -267,8 +326,11 @@ informado (`um rodar exemplos/servidor-local.um`). Com a extensão
 `unispeak`, o programa pode ser escrito em francês, alemão, italiano ou
 holandês (`um rodar exemplos/unispeak-frances.um`), e
 `um unispeak programa.um` mostra a tradução para o português canônico.
-A lista completa de bibliotecas e extensões é apresentada por
-`um bibliotecas`.
+Com a extensão `multiUM`, variações de escrita são validadas e truques
+rápidos são normalizados para a forma canônica
+(`um rodar exemplos/multi-um.um`), e `um multiUM programa.um` mostra a
+normalização sem executar. A lista completa de bibliotecas e extensões
+é apresentada por `um bibliotecas`.
 
 ### Univerdroid: o aplicativo baixa as novidades do repositório
 

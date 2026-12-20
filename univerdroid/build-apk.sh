@@ -13,8 +13,8 @@ PATH="$JAVA_HOME/bin:$PATH"
 BT="$TOOLS/android-sdk/build-tools/34.0.0"
 ANDROID_JAR="$TOOLS/android-sdk/platforms/android-34/android.jar"
 OUT="$PWD/build"
-VERSION_CODE=2
-VERSION_NAME=1.0.1
+VERSION_CODE=3
+VERSION_NAME=1.1.0
 
 python3 tools/gerar-bundled.py
 

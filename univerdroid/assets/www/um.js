@@ -1,13 +1,16 @@
 /* Univerdroid — interpretador da University M+ (UM) em JavaScript.
-   Nucleo compativel com UM 0.5.1: caixinhas/fichinhas ligadas, listas de 1,
+   Nucleo compativel com UM 0.6.0: caixinhas/fichinhas ligadas, listas de 1,
    mapas/JSON, magias/recursao, tentar/pegar, perguntar, utilidades,
-   importar bibliotecas, extensoes estilo/servidor/unispeak, conversa
-   natural e aliases EN/ES (+ FR/DE/IT/NL via UniSpeakEngine).
+   importar bibliotecas, extensoes estilo/servidor/unispeak/multiUM,
+   conversa natural e aliases EN/ES (+ FR/DE/IT/NL via UniSpeakEngine).
+   A extensao multiUM (importar + "multiUM", com ou sem aspas) valida
+   variacoes de escrita e libera truques rapidos, como "chae" eh (7).
    Reutilizavel fora do Android: const {criarUM} = require('./um.js') */
 (function (global) {
 'use strict';
-const VERSAO_UM = '0.5.1';
-const NUCLEO = 5; // nucleo_minimo inteiro do manifesto (0.5.x -> 5)
+const VERSAO_UM = '0.6.0';
+const NUCLEO = 6; // nucleo_minimo inteiro do manifesto (0.6.x -> 6)
+const MULTIUM_VERSAO = '0.6.0'; // versao da extensao multiUM (a da UM)
 
 function semAcento(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 class ErroUM extends Error{constructor(msg,linha){super(msg);this.linha=linha;}}
@@ -202,8 +205,15 @@ const FRASES_COMP=[
  [['diferente','de'],'!='],[['different','from'],'!='],[['diferente','a'],'!='],
  [['maior','ou','igual'],'>='],[['menor','ou','igual'],'<=']
 ];
+// somente com a extensao multiUM importada
+const FRASES_COMP_MULTI=[
+ [['eh','maior','que'],'>'],[['eh','menor','que'],'<'],
+ [['eh','diferente','de'],'!='],[['eh','igual'],'=='],
+ [['eh'],'=='],[['igual'],'==']
+];
 class ParserExpr{
-  constructor(s,linha){this.toks=tokenizar(s,linha);this.i=0;this.linha=linha;}
+  constructor(s,linha,multiUM){this.toks=tokenizar(s,linha);this.i=0;this.linha=linha;
+    this.multiUM=!!multiUM;}
   peek(k){return this.toks[this.i+(k||0)]||{t:'fim'};}
   next(){return this.toks[this.i++];}
   erro(m){throw new ErroUM(m,this.linha);}
@@ -215,7 +225,12 @@ class ParserExpr{
   e(){let e=this.comp();while(this.nomeEh(['e'])||this.nomeEh(['and'])||this.nomeEh(['y'])){this.next();e={k:'e',a:e,b:this.comp()};}return e;}
   comp(){let e=this.soma();
     for(;;){let op=null;
-      for(const[frase,o]of FRASES_COMP)if(this.nomeEh(frase)){op=o;this.i+=frase.length;break;}
+      // multiUM: "eh"/"igual" sozinhos tambem comparam (o "e" logico
+      // continua logico dentro da expressao, sem ambiguidade)
+      if(this.multiUM&&this.peek().t==='nome'&&this.peek().v==='é'){op='==';this.i++;}
+      if(this.multiUM&&!op)for(const[frase,o]of FRASES_COMP_MULTI)
+        if(this.nomeEh(frase)){op=o;this.i+=frase.length;break;}
+      if(!op)for(const[frase,o]of FRASES_COMP)if(this.nomeEh(frase)){op=o;this.i+=frase.length;break;}
       if(!op&&this.peek().t==='op'&&['==','!=','>=','<=','>','<'].includes(this.peek().v))op=this.next().v;
       if(!op)return e;
       e={k:'comp',op,a:e,b:this.soma()};}
@@ -299,7 +314,7 @@ class ParserExpr{
     this.erro('Expressao incompleta ou estranha perto de "'+(t.v||'fim')+'".');
   }
 }
-function parseExpr(s,linha){return new ParserExpr(s,linha).parse();}
+function parseExpr(s,linha,multiUM){return new ParserExpr(s,linha,multiUM).parse();}
 
 /* ---------------- conversa natural -> UM classica ---------------- */
 function conversaParaUM(linha){
@@ -309,11 +324,11 @@ function conversaParaUM(linha){
   m=t.match(/^(?:oi|ola|olá|ei|opa|por\s+favor|me)\s*,\s*(.+)$/i);
   if(m)return conversaParaUM(m[1]);
   if(/^(oi|ola|olá|ei|opa)[!.]*$/i.test(t))
-    return ['mostrar ("Oi! Que bom te ver. Cria uma caixinha, pede pra eu mostrar, ou escreve do seu jeito que eu tento entender.")'];
+    return ['mostrar ("Oi! Que bom te ver.")'];
   if(/^(obrigado|obrigada|valeu)[!.]*$/i.test(t))
-    return ['mostrar ("De nada! Foi um prazer conversar com voce.")'];
+    return ['mostrar ("De nada!")'];
   if(/^(tchau|adeus)[!.]*$/i.test(t))
-    return ['mostrar ("Tchau! Ate a proxima conversa.")'];
+    return ['mostrar ("Tchau! Ate logo.")'];
   m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?caixinha\s+(?:chamad[ao]\s+)?"([^"]+)"\s+(?:com\s+o\s+valor|com\s+a\s+valor|valendo|com|de|igual\s+a)\s+(.+)$/i);
   if(m)return['a "'+m[1]+'" eh igual a ('+m[2].replace(/[.]$/,'')+')'];
   m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?fichinha\s+(?:chamad[ao]\s+)?"([^"]+)"/i);
@@ -373,6 +388,7 @@ const INICIOS_COMANDO=[
   [/^(dar\s+erro|dar\s+error|throw)\b/i,'darErro'],
   [/^(a|the|la|o)\s+"[^"]+"\s+(eh\s+igual\s+a|é\s+igual\s+a|is\s+equal\s+(to|a)|es\s+igual\s+a|existe|exists|=)/i,'criar'],
   [/^(mostrar|show)\b/i,'mostrar'],
+  [/^(importar|import|usar|use)\s*\+\s*"?multium"?\b/i,'importarMulti'],
   [/^(importar|import|usar|use|importer|importieren|importare|importeer)\s*\+?\s*"/i,'importar'],
   [/^(mudar|change|cambiar)\s+"/i,'mudar'],
   [/^(adicionar|add|añadir|anadir|colocar)\b/i,'adicionar'],
@@ -402,9 +418,29 @@ const INICIOS_COMANDO=[
   // atribuicao solta e chamada de magia solta (a (5), para (5) nao sao
   // chamada: sao o fim de eh igual a / mudar para)
   [/^[\p{L}_][\p{L}\p{N}_]*\s*=(?!=)/iu,'atribuir'],
-  [/^(?!(?:a|o|e|ou|de|em|para|com|que|is|es|eh|the|la|el|uma|um|una|se|if|si)\s*\()[\p{L}_][\p{L}\p{N}_]*\s*\(/iu,'chamada'],
+  [/^(?!(?:a|o|e|ou|de|em|para|com|que|is|es|eh|é|igual|maior|menor|diferente|vezes|valor|lista|caixinha|fichinha|chamada|existe|entao|então|senao|senão|the|la|el|uma|um|una|se|if|si)\s*\()[\p{L}_][\p{L}\p{N}_]*\s*\(/iu,'chamada'],
 ];
-function inicioDeComando(resto){
+// inicios que so existem com a extensao multiUM importada
+const INICIOS_MULTI=[
+  [/^(mostre|crie|mude|troque|guarde|pergunte|repita|adicione)\b/i,'multiVerbo'],
+  [/^troca\s+(o\s+|a\s+|")/i,'multiVerbo'],
+  [/^(oie|eae)\b/i,'multiSaudacao'],
+  [/^por\s+favor\b/i,'multiGentileza'],
+  [/^"[^"]+"\s+(?:(?:eh|e|igual)\b|é(?=[\s(=])|=)/i,'multiTruque'],
+  [/^(a|o)\s+"[^"]+"\s+(?:(?:eh|e|igual)\b|é(?=[\s(=]))/i,'multiTruque'],
+  [/^(?!(?:se|enquanto|mostrar|mostra|sim|nao|nada|e|ou|eh|é|igual|maior|menor|diferente|entao|então|senao|senão|fim|vezes|para|com|de|em|que|chamada|valor|lista|caixinha|fichinha)\b)[\p{L}_][\p{L}\p{N}_]*\s+(?:(?:eh|igual\s+a)\b|é(?=[\s(]))/iu,'multiTruque'],
+];
+function inicioDeComando(resto,multiUM,conhecidos){
+  if(multiUM){
+    for(const[re,kind]of INICIOS_MULTI)if(re.test(resto))return kind;
+    // verbo com erro leve de digitacao (mostar, criia, perguta)
+    const m=resto.match(/^([\p{L}_][\p{L}\p{N}_]*)\b/u);
+    if(m&&!(conhecidos&&conhecidos.has(m[1]))){
+      const fam=familiaDoErroLeve(m[1]);
+      if(typeof fam==='string'&&['mostrar','cria','muda','guarda','pergunta','repete','adiciona']
+        .includes(fam))return 'multiTypo';
+    }
+  }
   for(const[re,kind]of INICIOS_COMANDO)if(re.test(resto))return kind;
   return null;
 }
@@ -419,17 +455,24 @@ function cabecalhoClassico(t){
 const PALAVRAS_INCOMPLETAS=new Set(['e','ou','and','or','y','a','o','de','em','para',
   'com','por','que','eh','is','es','igual','equal','maior','menor','diferente','for',
   'greater','less','different','than','to','from','in','en','con','chamada','chamado',
-  'llamada','llamado','valor','value','da','do','na','no','ao','the','la','el','uma','um','una']);
+  'llamada','llamado','valor','value','da','do','na','no','ao','the','la','el','uma','um','una',
+  'muito','depois']);
 const VERBOS_ESPERANDO=new Set(['mostrar','show','mostra','mudar','change','cambiar',
   'muda','adicionar','add','colocar','adiciona','importar','import','usar','use','cria',
   'criar','pergunta','repete','repetir','repeat','enquanto','while','mientras','se','if',
-  'si','magia','magic','pegar','catch','guarda','apaga','aumenta','diminui','quanto','para','dar']);
+  'si','magia','magic','pegar','catch','guarda','apaga','aumenta','diminui','quanto','para','dar',
+  'mostre','crie','mude','troca','troque','guarde','pergunte','repita','adicione']);
 function trechoCompleto(seg,proximo){
   const t=seg.trim();
   if(!t)return false;
   // se "chata" então "legal" fim: o fim fica junto (forma de uma linha)
   if(proximo==='fim'&&/^(se|if|si)\b/i.test(t)&&
      /\b(então|entao|then|entonces)\b/i.test(t))return false;
+  // multiUM: "por favor" acompanha o comando; "pergunta ... guarda em"
+  // sem o "e" tambem fica junto
+  if(proximo==='multiGentileza'||/^por\s+favor$/i.test(t))return false;
+  if((proximo==='guarda'||proximo==='multiVerbo')&&
+     /^(pergunta|pergunte)\s+"/i.test(t))return false;
   // devolver/dar erro esperam o valor: nao cortar numa chamada solta
   if((proximo==='chamada'||proximo==='atribuir')&&
      /^(devolver|return|dar\s+erro|dar\s+error|throw)$/i.test(t))return false;
@@ -443,13 +486,13 @@ function trechoCompleto(seg,proximo){
       return /^(se|if|si|senão|senao|else|sino)\b/i.test(t);
     // repetir (3) vezes mostrar... corta; repete 3 vezes mostra...
     // (conversa, sem dois pontos) fica junto
-    if(['vezes','times','veces'].includes(ultima))return !/^repete\b/i.test(t);
+    if(['vezes','times','veces'].includes(ultima))return !/^(repete|repita)\b/i.test(t);
     if(PALAVRAS_INCOMPLETAS.has(ultima))return false;
     if(palavras.length===1&&VERBOS_ESPERANDO.has(ultima))return false;
   }
   return true;
 }
-function dividirLinha(linha){
+function dividirLinha(linha,multiUM,conhecidos){
   const segmentos=[];let atual='',aspas=null,prof=0;
   const fechar=()=>{const t=atual.trim();if(t)segmentos.push(t);atual='';};
   for(let i=0;i<linha.length;i++){
@@ -475,7 +518,7 @@ function dividirLinha(linha){
       if(/[\p{L}_]/u.test(c)&&atual.trim()){
         const prev=i>0?linha[i-1]:'';
         if(!/[\p{L}\p{N}_]/u.test(prev)&&prev!=='.'){
-          const kind=inicioDeComando(linha.slice(i));
+          const kind=inicioDeComando(linha.slice(i),multiUM,conhecidos);
           // senão se / else if / si no si: o se fica com o senão
           if(kind&&trechoCompleto(atual,kind)&&
              !(kind==='se'&&/^(senão|senao|else|sino|si\s+no)$/i.test(atual.trim())))fechar();
@@ -486,6 +529,310 @@ function dividirLinha(linha){
   }
   fechar();
   return segmentos;
+}
+
+/* ---------------- multiUM (extensao) ----------------
+   Com importar + "multiUM" (aspas opcionais, caixa variada), o
+   programa aceita variacoes de escrita e truques rapidos:
+   saudacoes (oie, eae), gentilezas (por favor, valeu), "e"/"é" como
+   "eh", igual/igual a, acento faltando ou sobrando em palavra-chave,
+   verbos (mostre, crie, troque, guarde, pergunte, repita, adicione),
+   erro leve de digitacao em palavra-chave longa (mostar, criia,
+   perguta) e truques como "chae" eh (7), chae eh 7, mostrar chae,
+   mostra "oi" e mostra "tchau" e expressao solta mostrando o valor.
+   Nome e texto entre aspas nunca sao corrigidos; nome conhecido
+   (caixinha/magia existente) tambem nao. Forma ambigua da erro em
+   portugues com as opcoes. Sem importar, truque reconhecivel da
+   erro ensinando a importar, sem executar nada do programa. */
+const MULTI_FAMILIAS=[
+  ['mostrar',['mostrar','mostra','mostre']],
+  ['cria',['cria','crie','criar']],
+  ['muda',['muda','mude','mudar','troca','troque']],
+  ['guarda',['guarda','guarde']],
+  ['pergunta',['pergunta','pergunte']],
+  ['repete',['repete','repita','repetir']],
+  ['adiciona',['adiciona','adicione','adicionar']],
+  ['caixinha',['caixinha']],['fichinha',['fichinha']],
+  ['chamada',['chamada','chamado']],['lista',['lista']],
+  ['vezes',['vezes']],['valor',['valor']],['existe',['existe']],
+  ['enquanto',['enquanto']],['devolver',['devolver']],
+  ['tentar',['tentar']],['pegar',['pegar']],['importar',['importar']],
+  ['magia',['magia']],['continuar',['continuar']],['parar',['parar']],
+  ['igual',['igual']],['maior',['maior']],['menor',['menor']],
+  ['diferente',['diferente']],['obrigado',['obrigado','obrigada']],
+  ['então',['entao']],['senão',['senao']],
+];
+const MULTI_FORMAS={}; // forma sem acento -> familia
+for(const[fam,formas]of MULTI_FAMILIAS)for(const f of formas)MULTI_FORMAS[f]=fam;
+// acento faltando/sobrando: forma sem acento -> forma canonica
+const MULTI_ACENTO={mostrar:'mostrar',mostra:'mostra',mostre:'mostre',
+  cria:'cria',crie:'crie',criar:'criar',caixinha:'caixinha',
+  fichinha:'fichinha',chamada:'chamada',chamado:'chamado',lista:'lista',
+  valor:'valor',vezes:'vezes',muda:'muda',mude:'mude',mudar:'mudar',
+  troca:'troca',troque:'troque',guarda:'guarda',guarde:'guarde',
+  pergunta:'pergunta',pergunte:'pergunte',repete:'repete',repita:'repita',
+  repetir:'repetir',adiciona:'adiciona',adicione:'adicione',
+  adicionar:'adicionar',enquanto:'enquanto',devolver:'devolver',
+  tentar:'tentar',pegar:'pegar',importar:'importar',existe:'existe',
+  magia:'magia',continuar:'continuar',parar:'parar',igual:'igual',
+  maior:'maior',menor:'menor',diferente:'diferente',obrigado:'obrigado',
+  obrigada:'obrigada',entao:'então',senao:'senão',se:'se',fim:'fim',a:'a'};
+// verbos variantes -> forma da conversa natural
+const MULTI_VERBOS={mostre:'mostra',crie:'cria',mude:'muda',troca:'muda',
+  troque:'muda',guarde:'guarda',pergunte:'pergunta',repita:'repete',
+  adicione:'adiciona'};
+const MULTI_ESTRUTURAIS=new Set(['caixinha','fichinha','chamada','lista',
+  'vezes','valor','existe','enquanto','devolver','tentar','importar',
+  'magia','continuar','diferente','igual','maior','menor','obrigado',
+  'pegar','parar','então','senão']);
+const MULTI_RESERVADAS=new Set(['se','enquanto','mostrar','mostra','mostre',
+  'cria','crie','criar','muda','mude','mudar','troca','troque','guarda',
+  'guarde','pergunta','pergunte','repete','repita','repetir','adiciona',
+  'adicione','adicionar','sim','nao','nada','e','ou','a','o','de','em',
+  'para','com','que','eh','igual','maior','menor','diferente','magia',
+  'fim','senao','senão','entao','então','importar','devolver','tentar',
+  'pegar','parar','continuar','existe','oi','oie','eae','ola','olá','ei',
+  'opa','obrigado','obrigada','valeu','tchau','adeus']);
+// distancia de edicao 1 (troca de letras vizinhas tambem conta)
+function distanciaLeve(a,b){
+  if(a===b)return false;
+  const la=a.length,lb=b.length;
+  if(Math.abs(la-lb)>1)return false;
+  if(la===lb){
+    const dif=[];
+    for(let i=0;i<la;i++)if(a[i]!==b[i])dif.push(i);
+    if(dif.length===1)return true;
+    return dif.length===2&&dif[1]===dif[0]+1&&
+      a[dif[0]]===b[dif[1]]&&a[dif[1]]===b[dif[0]];
+  }
+  const curto=la<lb?a:b,longo=la<lb?b:a;
+  let i=0,j=0,pulou=false;
+  while(i<curto.length&&j<longo.length){
+    if(curto[i]===longo[j]){i++;j++;}
+    else if(!pulou){pulou=true;j++;}
+    else return false;
+  }
+  return true;
+}
+// familia da palavra-chave a distancia 1; lista se ambigua; null se nao
+function familiaDoErroLeve(palavra){
+  const base=semAcento(palavra);
+  if(base.length<5||MULTI_FORMAS[base])return null;
+  const achadas=[];
+  for(const[fam,formas]of MULTI_FAMILIAS)
+    if(formas.some(f=>distanciaLeve(base,f)))achadas.push(fam);
+  if(!achadas.length)return null;
+  return achadas.length===1?achadas[0]:achadas;
+}
+function foraDeAspas(seg){
+  return seg.replace(/"[^"]*"|'[^']*'/g,m=>' '.repeat(m.length));
+}
+// corrige acento e erro leve so fora de aspas e fora de parenteses
+function corrigirPalavrasMulti(seg,conhecidos,numero){
+  let saida='',aspas=null,prof=0,primeiro=true;
+  for(let i=0;i<seg.length;){
+    const c=seg[i];
+    if(aspas){saida+=c;if(c===aspas&&seg[i-1]!=='\\')aspas=null;i++;continue;}
+    if(c==='"'||c==="'"){aspas=c;saida+=c;i++;continue;}
+    if('([{'.includes(c))prof++;
+    if(')]}'.includes(c))prof=Math.max(0,prof-1);
+    if(prof===0&&/[\p{L}_]/u.test(c)){
+      let j=i;while(j<seg.length&&/[\p{L}\p{N}_]/u.test(seg[j]))j++;
+      const palavra=seg.slice(i,j),base=semAcento(palavra);
+      const depois=seg.slice(j).replace(/^\s+/,'');
+      let troca=null;
+      if(!(conhecidos&&conhecidos.has(palavra))){
+        if(MULTI_ACENTO[base]&&palavra.toLowerCase()!==MULTI_ACENTO[base])
+          troca=MULTI_ACENTO[base];
+        else if(!MULTI_FORMAS[base]&&base.length>=5&&(primeiro||depois[0]!=='(')){
+          const fam=familiaDoErroLeve(palavra);
+          const exprSolta=primeiro&&/^[+\-*\/%=<>.[]/.test(depois);
+          if(fam&&!exprSolta&&(primeiro||
+             (Array.isArray(fam)?fam:[fam]).every(f=>MULTI_ESTRUTURAIS.has(f)))){
+            if(Array.isArray(fam))
+              throw new ErroUM('Ficou ambíguo: "'+palavra+'" pode ser '+
+                fam.map(f=>'"'+f+'"').join(' ou ')+
+                '. Opções: escreva a palavra inteira do jeito que você quis dizer.',numero);
+            troca=fam;
+          }
+        }
+      }
+      saida+=troca||palavra;primeiro=false;i=j;continue;
+    }
+    saida+=c;i++;
+  }
+  return saida;
+}
+const RE_COMANDO_MULTI=/^(mostrar|mostra|mostre|cria|crie|criar|muda|mude|troca|troque|mudar|adiciona|adicione|adicionar|pergunta|pergunte|repete|repita|guarda|guarde|aumenta|diminui|apaga|importar|oie|eae|oi|ola|olá|ei|opa|obrigado|obrigada|valeu|tchau)\b/i;
+// "mostra \"oi\" e mostra \"tchau\"" vira dois comandos; o "e" logico
+// dentro de expressao (mostrar (sim e nao), x = sim e nao) nao separa
+function dividirComandoE(seg){
+  let aspas=null,prof=0;
+  for(let i=0;i<seg.length;i++){
+    const c=seg[i];
+    if(aspas){if(c===aspas&&seg[i-1]!=='\\')aspas=null;continue;}
+    if(c==='"'||c==="'"){aspas=c;continue;}
+    if('([{'.includes(c)){prof++;continue;}
+    if(')]}'.includes(c)){prof=Math.max(0,prof-1);continue;}
+    if(prof!==0||(c!=='e'&&c!=='E'))continue;
+    if(!/\s/.test(seg[i-1]||'')||!/\s/.test(seg[i+1]||''))continue;
+    const lhs=seg.slice(0,i).trim();
+    const rhs=seg.slice(i+1).trim().replace(/^depois\s+/i,'');
+    if(/^(pergunta|pergunte|se|enquanto)\b/i.test(lhs))continue;
+    if(/:$/.test(lhs)||/^repete\s+\d+\s+vezes$/i.test(lhs))continue;
+    const lhsComando=RE_COMANDO_MULTI.test(lhs)||/^por\s+favor\b/i.test(lhs)||
+      /^"[^"]+"/.test(lhs)||/^a\s+"/i.test(lhs)||
+      /^[\p{L}_][\p{L}\p{N}_]*\s*(=|eh\b|é\b)/iu.test(lhs);
+    const rhsComando=RE_COMANDO_MULTI.test(rhs)||
+      /^"[^"]+"\s+(?:(?:eh|e|igual)\b|é(?=[\s(=])|=)/i.test(rhs)||
+      /^[\p{L}_][\p{L}\p{N}_]*\s+(eh|é)\s+\S/iu.test(rhs);
+    if(lhsComando&&rhsComando)return[lhs].concat(dividirComandoE(rhs));
+  }
+  return[seg];
+}
+function normalizarMulti(seg,numero,conhecidos){
+  let t=seg.trim(),m;
+  // saudacao/gentileza sozinha ou antes do comando
+  if(/^(oie|eae|oi|ola|olá|ei|opa)[!.]*$/i.test(t)&&
+     !(conhecidos&&conhecidos.has(t.replace(/[!.]+$/,''))))return 'oi';
+  if(/^por\s+favor[!.]*$/i.test(t))
+    return 'mostrar ("Claro! Pode pedir: cria uma caixinha, mostra um valor, ou escreve do seu jeito.")';
+  if(/^(muito\s+)?(obrigado|obrigada)[!.]*$/i.test(t))return 'obrigado';
+  m=t.match(/^(oie|eae|oi|ola|olá|ei|opa|por\s+favor|obrigado|obrigada|valeu)\s*,\s*(.+)$/i);
+  if(m)return normalizarMulti(m[2],numero,conhecidos);
+  m=t.match(/^por\s+favor\s+(.+)$/i);
+  if(m)return normalizarMulti(m[1],numero,conhecidos);
+  m=t.match(/^(.+?)\s+por\s+favor[!.]?$/i);
+  if(m)return normalizarMulti(m[1],numero,conhecidos);
+  t=corrigirPalavrasMulti(t,conhecidos,numero);
+  // ambiguo: "chae e 7" / "chae igual 7" (guardar ou comparar?)
+  m=t.match(/^([\p{L}_][\p{L}\p{N}_]*)\s+(e|igual)\s+(.+)$/iu);
+  if(m&&!MULTI_RESERVADAS.has(semAcento(m[1]))&&
+     !(conhecidos&&conhecidos.has(m[1])&&
+       /^([\p{L}_][\p{L}\p{N}_]*|sim|nao|não)$/iu.test(m[3].trim())))
+    throw new ErroUM('Ficou ambíguo: "'+t+'" pode guardar um valor em "'+m[1]+
+      '" ou ser uma comparação. Opções: escreva '+m[1]+' eh '+m[3].trim()+
+      ' para guardar, ou mostrar ('+t+') para comparar.',numero);
+  // truques de guardar: "chae" eh (7), "chae" e (7), chae eh 7, igual a...
+  const semPonto=s=>s.trim().replace(/\.$/,'');
+  const valorCanonico=v=>{const x=semPonto(v);
+    if(x.startsWith('(')&&x.endsWith(')')){let prof=0,externo=true;
+      for(let i=0;i<x.length;i++){if(x[i]==='(')prof++;
+        else if(x[i]===')'){prof--;if(prof===0&&i<x.length-1)externo=false;}}
+      if(externo&&prof===0)return x.slice(1,-1).trim();}
+    return x;};
+  m=t.match(/^(?:(a|o)\s+)?"([^"]+)"\s+(?:(eh\s+igual\s+a|é\s+igual\s+a|e\s+igual\s+a|eh\s+igual|igual\s+a|igual|eh|e)\b|é(?=[\s(=])|=)\s*(.+)$/i);
+  if(m)return 'a "'+m[2]+'" eh igual a ('+valorCanonico(m[4])+')';
+  m=t.match(/^"([^"]+)"\s+existe\s*[!.]?$/i);
+  if(m)return 'a "'+m[1]+'" existe';
+  m=t.match(/^([\p{L}_][\p{L}\p{N}_]*)\s+(eh\s+igual\s+a|é\s+igual\s+a|e\s+igual\s+a|eh\s+igual|igual\s+a|eh|é)\s+(.+)$/iu);
+  if(m&&!MULTI_RESERVADAS.has(semAcento(m[1])))
+    return 'a "'+m[1]+'" eh igual a ('+valorCanonico(m[3])+')';
+  if(/^([\p{L}_][\p{L}\p{N}_]*|"[^"]+")\s+(eh|é)\s*$/iu.test(t))
+    throw new ErroUM('Faltou o valor depois do "eh". Opções: escreva '+
+      t.replace(/\s+(eh|é)\s*$/i,'')+' eh 7, ou outro valor no lugar do 7.',numero);
+  // pergunta com guarda, com ou sem "e"
+  m=t.match(/^(?:pergunta|pergunte)\s+"([^"]+)"\s+(?:e\s+)?(?:guarda|guarde)\s+(?:em|na\s+caixinha|na|no)\s+"([^"]+)"\s*[!.]?$/i);
+  if(m)return 'pergunta "'+m[1]+'" e guarda em "'+m[2]+'"';
+  m=t.match(/^(?:pergunta|pergunte)\s+"([^"]+)"\s*[!.]?$/i);
+  if(m)return 'perguntar("'+m[1]+'")';
+  // repete sem dois pontos, com o comando na mesma frase
+  m=t.match(/^(?:repete|repita)\s+(\d+)\s+vezes\s+(?!:)(.+)$/i);
+  if(m)return 'repete '+m[1]+' vezes: '+m[2];
+  // mostrar o nome / mostre o nome / mostre nome
+  m=t.match(/^(?:mostrar|mostra|mostre)\s+(?:o|a)\s+([\p{L}_][\p{L}\p{N}_]*)\s*[!.]?$/iu);
+  if(m)return 'mostrar ('+m[1]+')';
+  m=t.match(/^mostre\s+([\p{L}_][\p{L}\p{N}_]*)\s*[!.]?$/iu);
+  if(m)return 'mostrar ('+m[1]+')';
+  // verbos variantes na forma da conversa natural
+  m=t.match(/^([\p{L}_][\p{L}\p{N}_]*)\b/u);
+  if(m&&MULTI_VERBOS[semAcento(m[1])])
+    t=MULTI_VERBOS[semAcento(m[1])]+t.slice(m[1].length);
+  // se ..., mostre ... (a conversa conhece mostra/mostrar)
+  t=t.replace(/,\s*mostre\b/i,', mostra');
+  return t;
+}
+// multiUM_normalizar(texto): o programa na forma canonica, sem executar
+function normalizarProgramaMulti(texto){
+  const conhecidos=nomesConhecidos(texto,[]);
+  return String(texto).replace(/\r\n?/g,'\n').split('\n').map((linha,idx)=>{
+    const t=linha.trim();
+    if(!t||/^#/.test(t))return linha;
+    if(/^(importar|import|usar|use)\s*\+\s*"?multium"?\s*;?$/i.test(t))
+      return 'importar + "multiUM"';
+    return dividirComandoE(t).map(parte=>{
+      let n=normalizarMulti(parte,idx+1,conhecidos);
+      if(/^(valeu|obrigada)[!.]*$/i.test(n))n='obrigado';
+      if(/^[\p{L}_][\p{L}\p{N}_]*\s*[+\-*/%<>]/u.test(n)||
+         /^\d+\s*[+\-*/%]/.test(n))n='mostrar ('+n+')';
+      return n;
+    }).join(' ; ');
+  }).join('\n');
+}
+// truque da multiUM reconhecivel sem importar (null = comportamento atual)
+function detectarTruqueMulti(seg,conhecidos){
+  const t=seg.trim(),semAspas=foraDeAspas(t);
+  if(/\bmulti_?um_(versao|normalizar)\s*\(/i.test(semAspas))return 'a magia multiUM_'+RegExp.$1+'()';
+  let m=t.match(/^(oie|eae)\b/i);
+  if(m&&!(conhecidos&&conhecidos.has(m[1].toLowerCase())&&
+     /^(oie|eae)[!.]*$/i.test(t)))return 'a saudação "'+m[1].toLowerCase()+'"';
+  if(/^muito\s+(obrigado|obrigada)\b/i.test(t))return '"muito obrigado" na frase';
+  if(/^por\s+favor(?!\s*,)/i.test(t)||/\spor\s+favor[!.]?$/i.test(t))
+    return '"por favor" na frase';
+  m=t.match(/^(mostre|crie|mude|troque|guarde|pergunte|repita|adicione)\b/i);
+  if(m)return 'o verbo "'+m[1].toLowerCase()+'"';
+  if(/^troca\s+(o\s+|a\s+|")/i.test(t)&&/\spara\s/i.test(semAspas))
+    return 'o verbo "troca"';
+  if(/^"[^"]+"\s+(?:(?:eh|e|igual)\b|é(?=[\s(=])|=)/i.test(t))return 'o truque de guardar com aspas';
+  m=t.match(/^([\p{L}_][\p{L}\p{N}_]*)\s+(eh|é|igual\s+a)\s+\S/iu);
+  if(m&&!MULTI_RESERVADAS.has(semAcento(m[1])))
+    return 'o truque de guardar sem "a ... eh igual a"';
+  if(/^(a|o)\s+"[^"]+"\s+(?:(?:eh|e|igual)\b|é(?=[\s(=]))/i.test(t)&&
+     !/^(a|o)\s+"[^"]+"\s+(eh\s+igual\s+a|é\s+igual\s+a)\b/i.test(t))
+    return '"eh"/"igual" curto na criação da caixinha';
+  if(dividirComandoE(t).length>1)return 'comandos ligados com "e"';
+  if(/^(?:repete|repita)\s+\d+\s+vezes\s+(?!:)\S/i.test(t))
+    return '"repete ... vezes" com o comando na mesma frase';
+  if(/^(?:pergunta|pergunte)\s+"[^"]+"\s+(?:guarda|guarde)\b/i.test(t))
+    return '"pergunta ... guarda em" sem o "e"';
+  // comparacao com eh/igual sozinhos (igual a, e igual a e
+  // "eh maior/menor/diferente/igual" da conversa ja funcionam)
+  if(/\beh\b(?!\s+(?:igual|maior|menor|diferente)\b)(?!\s*[,\)])(?!\s*$)/i.test(semAspas)||
+     /\bigual\b(?!\s+a\b)/i.test(semAspas))
+    return '"eh"/"igual" curto na comparação';
+  if(/(^|\s)é(?=\s|\()/i.test(semAspas)&&
+     !/é\s+(?:igual|maior|menor|diferente)\b/i.test(semAspas))
+    return '"é" curto na comparação';
+  // acento sobrando em palavra-chave (móstrar, caixínha, chamáda)
+  for(const palavra of semAspas.match(/[\p{L}_][\p{L}\p{N}_]*/gu)||[]){
+    const base=semAcento(palavra);
+    if(/[^\x00-\x7F]/.test(palavra)&&MULTI_ACENTO[base]&&
+       palavra.toLowerCase()!==MULTI_ACENTO[base]&&
+       !(conhecidos&&conhecidos.has(palavra)))
+      return 'a palavra-chave "'+palavra+'" com acento diferente';
+  }
+  // erro leve de digitacao em palavra-chave longa (mostar, criia)
+  m=t.match(/^([\p{L}_][\p{L}\p{N}_]*)\b/u);
+  if(m&&!(conhecidos&&conhecidos.has(m[1]))&&familiaDoErroLeve(m[1]))
+    return 'a palavra "'+m[1]+'", parecida com uma palavra-chave';
+  return null;
+}
+function erroTruqueMulti(descricao,numero){
+  return new ErroUM('Isso parece um truque da extensão multiUM: '+descricao+
+    '. Dica: escreva importar + "multiUM" no começo do programa para '+
+    'liberar variações de escrita e truques rápidos.',numero);
+}
+// nomes que nunca sao corrigidos: caixinhas/magias existentes e os
+// definidos no proprio programa (entre aspas ou nao)
+function nomesConhecidos(fonte,extras){
+  const nomes=new Set(extras||[]);
+  const texto=String(fonte);
+  for(const re of [/\ba\s+"([^"]+)"/gi,/\bchamad[ao]\s+"([^"]+)"/gi,
+      /\bguarda\s+em\s+"([^"]+)"/gi,/\bpara\s+cada\s+"([^"]+)"/gi,
+      /\bmagia\s+([\p{L}_][\p{L}\p{N}_]*)/giu,
+      /^([\p{L}_][\p{L}\p{N}_]*)\s*=(?!=)/gimu])
+    for(const m of texto.matchAll(re))nomes.add(m[1]);
+  return nomes;
 }
 
 /* ---------------- estilo (extensao) ---------------- */
@@ -542,6 +889,7 @@ function criarUM(host){
   const importadas=new Set();
   let extensoes=new Set();
   let unispeakAtivo=false;
+  let multiUMAtivo=false;
   let linguaUnispeak=null;
   const mapasUni=()=>mapaUnispeakCompleto(host.unispeakBaixado?host.unispeakBaixado():null);
 
@@ -629,9 +977,18 @@ function criarUM(host){
       throw new ErroUM('A magia "'+nome+'" e da extensao estilo. Dica: escreva importar + "estilo" no comeco do programa.',linha);
     if(MAGIAS_SERVIDOR.includes(nome)&&!extensoes.has('servidor'))
       throw new ErroUM('A magia "'+nome+'" e da extensao servidor. Dica: escreva importar + "servidor" no comeco do programa.',linha);
+    if(nome==='multi_um_versao')nome='multium_versao';
+    if(nome==='multi_um_normalizar')nome='multium_normalizar';
+    if((nome==='multium_versao'||nome==='multium_normalizar')&&
+       !extensoes.has('multium'))
+      throw erroTruqueMulti('a magia '+
+        (nome==='multium_versao'?'multiUM_versao()':'multiUM_normalizar(texto)'),linha);
     const a=args;
     const num=v=>typeof v==='number'?v:parseFloat(String(v).replace(',','.'));
     switch(nome){
+      case 'multium_versao':return MULTIUM_VERSAO;
+      case 'multium_normalizar':
+        return normalizarProgramaMulti(a[0]===undefined?'':String(a[0]));
       case 'mostrar':saida(mostrarValor(a[0]));return null;
       case 'perguntar':if(!host.perguntar)throw new ErroUM('perguntar nao esta disponivel aqui.',linha);
         return await host.perguntar(String(a[0]===undefined?'':a[0]));
@@ -759,30 +1116,65 @@ function criarUM(host){
     return true;
   }
 
-  /* -------- preparo das linhas: unispeak + conversa -------- */
+  /* -------- preparo das linhas: unispeak + multiUM + conversa -------- */
+  // importar + "multiUM" e importar + multiUM, caixa variada; pode vir
+  // com o resto do programa na mesma linha
+  const RE_IMPORT_MULTI=/^\s*;?\s*(?:importar|import|usar|use)\s*\+\s*(?:"multium"|'multium'|multium)(?=\s|;|$)/i;
   function preparar(fonte){
     let linhas=String(fonte).replace(/\r\n?/g,'\n').split('\n');
     // bootstrap pode vir com o resto do programa na mesma linha:
     // importer + "unispeak" afficher ("oi")
     const bootstrap=/^\s*;?\s*(importar|import|importer|importieren|importare|importeer|usar|use)\s*\+\s*"unispeak"(?=\s|;|$)/i;
     let ativo=unispeakAtivo; let linguaUni=linguaUnispeak; const mapas=mapasUni(); const saidaLinhas=[];
+    let ativoMulti=multiUMAtivo;
+    const conhecidos=nomesConhecidos(fonte,
+      [...globalBoxes.keys(),...magias.keys()]);
+    const empurrar=(texto,numero)=>saidaLinhas.push(
+      {texto,numero,multiUM:ativoMulti});
     linhas.forEach((linhaBruta,idx)=>{
+      const numero=idx+1;
       let linha=linhaBruta;
       const mb=linha.match(bootstrap);
       if(mb){ativo=true;unispeakAtivo=true;
         linguaUni={importer:'fr',importieren:'de',importare:'it',importeer:'nl'}[mb[1].toLowerCase()]||linguaUni;
         linguaUnispeak=linguaUni;
-        saidaLinhas.push({texto:'importar + "unispeak"',numero:idx+1});
+        empurrar('importar + "unispeak"',numero);
         linha=linha.slice(mb[0].length).replace(/^\s*;\s*/,'');
+        if(!linha.trim())return;}
+      const mm=linha.match(RE_IMPORT_MULTI);
+      if(mm){ativoMulti=true;multiUMAtivo=true;
+        empurrar('importar + "multiUM"',numero);
+        linha=linha.slice(mm[0].length).replace(/^\s*;\s*/,'');
         if(!linha.trim())return;}
       if(ativo&&linha.trim()&&!/^\s*#/.test(linha))linha=traduzirLinha(linha,mapas,linguaUni);
       const extras=host.palavrasExtras?host.palavrasExtras():null;
       if(extras&&Object.keys(extras).length&&linha.trim()&&!/^\s*(--|#)/.test(linha))
         linha=traduzirLinha(linha,{pt:extras},'pt');
       // varios comandos numa linha so viram linhas separadas aqui,
-      // cada um ainda passando pela conversa natural
-      for(const seg of dividirLinha(linha))
-        for(const conv of conversaParaUM(seg))saidaLinhas.push({texto:conv,numero:idx+1});
+      // cada um ainda passando pela conversa natural; com a multiUM,
+      // cada comando e normalizado antes (variacoes e truques), e
+      // sem ela um truque reconhecivel da erro ensinando a importar
+      // antes de qualquer linha executar
+      const fila=dividirLinha(linha,ativoMulti,conhecidos);
+      while(fila.length){
+        const seg=fila.shift();
+        const mi=seg.match(RE_IMPORT_MULTI);
+        if(mi){ativoMulti=true;multiUMAtivo=true;
+          empurrar('importar + "multiUM"',numero);
+          const resto=seg.slice(mi[0].length).replace(/^\s*;\s*/,'');
+          if(resto.trim())fila.unshift(...dividirLinha(resto,true,conhecidos));
+          continue;}
+        if(!ativoMulti){
+          const truque=detectarTruqueMulti(seg,conhecidos);
+          if(truque)throw erroTruqueMulti(truque,numero);
+          for(const conv of conversaParaUM(seg))empurrar(conv,numero);
+        }else{
+          for(const parte of dividirComandoE(seg)){
+            const normal=normalizarMulti(parte,numero,conhecidos);
+            for(const conv of conversaParaUM(normal))empurrar(conv,numero);
+          }
+        }
+      }
     });
     return saidaLinhas;
   }
@@ -795,9 +1187,11 @@ function criarUM(host){
       if(n==='estilo'||n==='style'){extensoes.add('estilo');importadas.add(chave);return;}
       if(['servidor','server','localhost','servidor-local'].includes(n)){extensoes.add('servidor');importadas.add(chave);return;}
       if(n==='unispeak'){unispeakAtivo=true;importadas.add(chave);return;}
+      if(n==='multium'){multiUMAtivo=true;extensoes.add('multium');
+        importadas.add(chave);return;}
       const fonte=host.lerExtensao?host.lerExtensao(nome):null;
       if(fonte){importadas.add(chave);await executarFonte(fonte);return;}
-      throw new ErroUM('Extensao "'+nome+'" nao encontrada. Oficiais: estilo, servidor, unispeak. Propria: coloque em extensoes/'+nome+'.um.',linha);
+      throw new ErroUM('Extensao "'+nome+'" nao encontrada. Oficiais: estilo, servidor, unispeak, multiUM. Propria: coloque em extensoes/'+nome+'.um.',linha);
     }
     let fonte=null;
     if(/^https?:\/\//.test(nome)){
@@ -858,18 +1252,18 @@ function criarUM(host){
     }
     return s;
   }
-  async function valorDe(s,escopos,linha){
+  async function valorDe(s,escopos,linha,multiUM){
     s=s.trim();
     // mudar "x" a "1000": texto numerico entre aspas vira numero
     const m=s.match(/^"(-?\d+(?:[.,]\d+)?)"$/);
-    return avaliar(parseExpr(s,linha),escopos,linha);
+    return avaliar(parseExpr(s,linha,multiUM),escopos,linha);
   }
-  async function condicao(s,escopos,linha){
+  async function condicao(s,escopos,linha,multiUM){
     s=s.trim().replace(/\s*:\s*$/,'').replace(/\s+(então|entao|then|entonces)\s*$/i,'')
       .replace(/\s*:\s*$/,'');
     const m=s.match(/^"([^"]+)"$/);
     if(m)return !!caixa(escopos,m[1]);
-    return verdade(await avaliar(parseExpr(tirarParenteses(s),linha),escopos,linha));
+    return verdade(await avaliar(parseExpr(tirarParenteses(s),linha,multiUM),escopos,linha));
   }
   // coleta bloco ate fim/senao/pegar no mesmo nivel; devolve [linhas, resto, terminador]
   function coletar(linhas,i){
@@ -890,7 +1284,7 @@ function criarUM(host){
     opcoes=opcoes||{};
     let i=0;
     while(i<linhas.length){
-      const {texto,numero}=linhas[i];
+      const {texto,numero,multiUM}=linhas[i];
       let t=semComentario(texto).trim();
       i++;
       if(!t)continue;
@@ -907,13 +1301,13 @@ function criarUM(host){
       if(m=t.match(RE.se)){
         // forma de uma linha: se "chata" então "legal" fim
         const umaLinha=m[2].match(/^(.*?)\s+(?:então|entao|then|entonces)\s+(.+?)\s+(?:fim|end|fin)$/i);
-        if(umaLinha){if(await condicao(umaLinha[1],escopos,numero))
-          await executarBloco([{texto:umaLinha[2],numero}],escopos);continue;}
+        if(umaLinha){if(await condicao(umaLinha[1],escopos,numero,multiUM))
+          await executarBloco([{texto:umaLinha[2],numero,multiUM}],escopos);continue;}
         let condTexto=m[2],feito=false;
         for(;;){
           const[bloco,fimIdx,term]=coletar(linhas,i);
           if(!term)throw new ErroUM('O se nao tem fim. Dica: termine com fim.',numero);
-          if(!feito&&await condicao(condTexto,escopos,numero)){await executarBloco(bloco,escopos);feito=true;}
+          if(!feito&&await condicao(condTexto,escopos,numero,multiUM)){await executarBloco(bloco,escopos);feito=true;}
           i=fimIdx;
           const termLinha=linhas[i];const tt=semComentario(termLinha.texto).trim();i++;
           const ms=tt.match(RE.senaoSe);
@@ -929,7 +1323,7 @@ function criarUM(host){
         const[bloco,fimIdx,term]=coletar(linhas,i);
         if(!term)throw new ErroUM('O enquanto nao tem fim.',numero);
         let voltas=0;
-        while(await condicao(m[2],escopos,numero)){
+        while(await condicao(m[2],escopos,numero,multiUM)){
           if(++voltas>100000)throw new ErroUM('O enquanto rodou demais (100 mil voltas) e eu parei pra nao travar. Dica: confira se algo muda dentro dele.',numero);
           try{await executarBloco(bloco,escopos);}catch(e){if(e instanceof Parar)break;if(e instanceof Continuar)continue;throw e;}
         }
@@ -937,7 +1331,7 @@ function criarUM(host){
       if(m=t.match(RE.repetir)){
         const vezesTexto=m[2].trim().replace(/\s*:\s*$/,'')
           .replace(/\s+(vezes|times|veces)\s*$/i,'').replace(/\s*:\s*$/,'');
-        const vezes=Math.floor(await avaliar(parseExpr(tirarParenteses(vezesTexto),numero),escopos,numero));
+        const vezes=Math.floor(await avaliar(parseExpr(tirarParenteses(vezesTexto),numero,multiUM),escopos,numero));
         const[bloco,fimIdx,term]=coletar(linhas,i);
         if(!term)throw new ErroUM('O repetir nao tem fim.',numero);
         for(let v=0;v<vezes;v++){
@@ -949,7 +1343,7 @@ function criarUM(host){
         let fonte=mm[2].trim().replace(/\s*:\s*$/,'');let itens;
         const nomeLista=fonte.match(/^"([^"]+)"$/);
         if(nomeLista){const b=caixa(escopos,nomeLista[1]);itens=b?b.valor:null;}
-        else itens=await avaliar(parseExpr(tirarParenteses(fonte),numero),escopos,numero);
+        else itens=await avaliar(parseExpr(tirarParenteses(fonte),numero,multiUM),escopos,numero);
         const[bloco,fimIdx,term]=coletar(linhas,i);
         if(!term)throw new ErroUM('O para cada nao tem fim.',numero);
         let lista=Array.isArray(itens)?itens:typeof itens==='string'?itens.split(''):
@@ -968,20 +1362,20 @@ function criarUM(host){
           definir(escopos,nomeErro,e.message);await executarBloco(blocoErro,escopos);}
         i=fim2+1;continue;}
       if(m=t.match(RE.devolver)){
-        throw new Devolver(m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero):null);}
+        throw new Devolver(m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero,multiUM),escopos,numero):null);}
       if(RE.parar.test(t))throw new Parar();
       if(RE.continuar.test(t))throw new Continuar();
       if(m=t.match(RE.darErro)){
-        const v=m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero):'erro';
+        const v=m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero,multiUM),escopos,numero):'erro';
         throw new ErroUM(String(v),numero);}
       if(m=t.match(RE.existe)){
         definir(escopos,m[2],{__ficha:true,nome:m[2],campos:new Map()});continue;}
       if(m=t.match(RE.criar)){
-        definir(escopos,m[2],await valorDe(tirarParenteses(m[3]),escopos,numero));continue;}
+        definir(escopos,m[2],await valorDe(tirarParenteses(m[3]),escopos,numero,multiUM));continue;}
       if(m=t.match(RE.mudarFicha)){
         const fichaB=caixa(escopos,m[3]);
         if(!fichaB||!ehFicha(fichaB.valor))throw new ErroUM('A fichinha "'+m[3]+'" nao existe. Dica: a "'+m[3]+'" existe',numero);
-        const valor=await valorDe(tirarParenteses(m[4]),escopos,numero);
+        const valor=await valorDe(tirarParenteses(m[4]),escopos,numero,multiUM);
         const campo=fichaB.valor.campos.get(m[2]);
         if(campo)campo.valor=valor;else fichaB.valor.campos.set(m[2],{valor});
         continue;}
@@ -991,7 +1385,7 @@ function criarUM(host){
         let bruto=m[3].trim();
         const numerico=bruto.match(/^"(-?\d+(?:[.,]\d+)?)"$/);
         b.valor=numerico?parseFloat(numerico[1].replace(',','.'))
-          :await valorDe(tirarParenteses(bruto),escopos,numero);
+          :await valorDe(tirarParenteses(bruto),escopos,numero,multiUM);
         continue;}
       if(m=t.match(RE.adicionarFicha)){
         const caixaB=caixa(escopos,m[2]),fichaB=caixa(escopos,m[3]);
@@ -1002,15 +1396,19 @@ function criarUM(host){
       if(m=t.match(RE.adicionarLista)){
         const b=caixa(escopos,m[3]);
         if(!b||!Array.isArray(b.valor))throw new ErroUM('"'+m[3]+'" nao e uma lista.',numero);
-        b.valor.push(await valorDe(tirarParenteses(m[2]),escopos,numero));continue;}
+        b.valor.push(await valorDe(tirarParenteses(m[2]),escopos,numero,multiUM));continue;}
       if(m=t.match(RE.mostrar)){
-        const v=await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero);
+        const v=await avaliar(parseExpr(tirarParenteses(m[2]),numero,multiUM),escopos,numero);
         saida(mostrarValor(v));continue;}
       if((m=t.match(RE.atribuir))&&!['se','enquanto'].includes(semAcento(m[1]))){
-        definir(escopos,m[1],await valorDe(tirarParenteses(m[2]),escopos,numero));continue;}
-      // expressao solta (chamada de magia etc.)
-      const v=await avaliar(parseExpr(t,numero),escopos,numero);
-      if(opcoes.repl&&v!==null&&v!==undefined)saida('=> '+mostrarValor(v));
+        definir(escopos,m[1],await valorDe(tirarParenteses(m[2]),escopos,numero,multiUM));continue;}
+      // expressao solta (chamada de magia etc.); com a multiUM, o
+      // resultado aparece sozinho (chae + 1 mostra 8), sem ambiguidade
+      const v=await avaliar(parseExpr(t,numero,multiUM),escopos,numero);
+      if(v!==null&&v!==undefined){
+        if(opcoes.repl)saida('=> '+mostrarValor(v));
+        else if(multiUM)saida(mostrarValor(v));
+      }
       }catch(e){
         if(e instanceof Devolver||e instanceof Parar||e instanceof Continuar)throw e;
         if(e instanceof ErroUM){if(!e.linha)e.linha=numero;throw e;}
@@ -1026,7 +1424,7 @@ function criarUM(host){
     async rodar(fonte){await executarFonte(fonte);},
     async repl(linha){
       const t=linha.trim();
-      if(/^(ajuda|help|ayuda)$/i.test(t)){saida('Escreva UM linha a linha. Exemplos:\n  a "brilho" eh igual a (7)\n  mostrar (brilho)\n  cria uma caixinha chamada "x" com o valor 3\nComandos: ajuda, caixinhas, sair');return;}
+      if(/^(ajuda|help|ayuda)$/i.test(t)){saida('Escreva UM linha a linha. Exemplos:\n  a "brilho" eh igual a (7)\n  mostrar (brilho)\n  cria uma caixinha chamada "x" com o valor 3\nCom importar + "multiUM" ela aceita variacoes e truques:\n  "chae" eh (7)\n  mostrar (chae)\nComandos: ajuda, caixinhas, sair');return;}
       if(/^(caixinhas|boxes|cajitas)$/i.test(t)){
         if(!globalBoxes.size)saida('(nenhuma caixinha ainda)');
         for(const[nome,b]of globalBoxes)saida(nome+' = '+mostrarValor(b.valor));return;}
@@ -1037,8 +1435,9 @@ function criarUM(host){
     _internos:{globalBoxes,magias,extensoes}
   };
 }
-const api={criarUM,VERSAO_UM,NUCLEO,UNISPEAK_EMBUTIDO,normalizarUnispeak,mapaUnispeakCompleto,
-  traduzirLinha,conversaParaUM,paginaParaHtml,mostrarValor,ErroUM};
+const api={criarUM,VERSAO_UM,NUCLEO,MULTIUM_VERSAO,UNISPEAK_EMBUTIDO,normalizarUnispeak,mapaUnispeakCompleto,
+  traduzirLinha,conversaParaUM,paginaParaHtml,mostrarValor,ErroUM,
+  normalizarMulti,normalizarProgramaMulti,detectarTruqueMulti,dividirComandoE,dividirLinha};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;
 global.UM=api;
 })(typeof window!=='undefined'?window:globalThis);

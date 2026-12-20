@@ -1,0 +1,29 @@
+# multiUM: com a extensão importada, a UM valida variações de escrita
+# e libera truques rápidos de atribuição.
+# Execução: um rodar exemplos/multi-um.um
+# Normalização: um multiUM exemplos/multi-um.um
+# Saída:
+# 7
+# Oi! Que bom te ver.
+# oi
+# tchau
+# madoka
+# 7
+# brilhou
+# 8
+# De nada!
+# 0.6.0
+
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+oie
+mostra "oi" e mostra "tchau"
+"nome" é "madoka"
+mostrar nome
+"brilho" e (7)
+mostar brilho
+se brilho e 7 entao mostra "brilhou" senao mostra "apagado" fim
+chae + 1
+valeu
+mostrar (multiUM_versao())

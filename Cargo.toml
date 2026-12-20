@@ -1,6 +1,6 @@
 [package]
 name = "university-m-plus"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 description = "University M+ (UM): linguagem de programação simples, poderosa e universal, com sintaxe conversacional em português, inglês e espanhol"
 license = "MIT"

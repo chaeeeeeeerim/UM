@@ -1,17 +1,17 @@
 {
   "_formato": "Manifesto do Univerdroid, o aplicativo Android da University M+ (UM). O aplicativo baixa este arquivo do repositório oficial para saber qual é a versão atual da UM, onde estão o APK, o manual, as bibliotecas, as extensões, os exemplos, o mapa da UniSpeakEngine e o catálogo, e se adaptar às novidades. Todas as URLs raw apontam para a branch main do repositório chaeeeeeeerim/UM. Os campos sha256 permitem conferir a integridade de cada arquivo baixado antes de utilizá-lo.",
-  "versao_um": "0.5.1",
-  "versao_app_minima": "1.0.1",
-  "nucleo_minimo": "0.5.1",
-  "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa e a UniSpeakEngine. Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
-  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.5.1",
-  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk",
+  "versao_um": "0.6.0",
+  "versao_app_minima": "1.1.0",
+  "nucleo_minimo": "0.6.0",
+  "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa, a UniSpeakEngine e a extensão multiUM (variações de escrita e truques rápidos). Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
+  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.6.0",
+  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk",
   "manual": {
     "nome": "dicionary.md",
-    "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural e UniSpeakEngine.",
+    "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural, UniSpeakEngine e multiUM.",
     "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md",
-    "versao": "0.5.1",
-    "sha256": "ae5b13a7870e7e4282b22183622f18851b9ce4d45d3c6ec06ae36360bd11cfbc"
+    "versao": "0.6.0",
+    "sha256": "90136d1679eb03fd2eb789a6825cc223c2427f8c6e2e5d3a7a9a72fe0c8f7f06"
   },
   "bibliotecas_oficiais": [
     {
@@ -51,6 +51,11 @@
       "nome": "unispeak",
       "descricao": "UniSpeakEngine: o programa entende palavras-chave de francês, alemão, italiano e holandês, traduzindo por contexto para o português canônico. Mapa em unispeak.json.",
       "importacao": "importar + \"unispeak\""
+    },
+    {
+      "nome": "multiUM",
+      "descricao": "Variações de escrita validadas (oie, por favor, valeu, e/é como eh, igual/igual a, acento faltando ou sobrando, verbos como mostre/crie/troque e erro leve de digitação em palavra-chave longa) e truques rápidos (\"chae\" eh (7), mostrar chae, comandos ligados com e, expressão solta), normalizados para a forma canônica fora de aspas. Magias multiUM_versao() e multiUM_normalizar(texto) depois do import.",
+      "importacao": "importar + \"multiUM\""
     }
   ],
   "exemplos": [
@@ -61,16 +66,16 @@
       "sha256": "ceb82199715705454f0bfdd65e0957b902083074d771562dcb8d254c53f2abec"
     },
     {
-      "nome": "conversa-natural",
-      "descricao": "Formas de conversa da v0.5.0: cria, mostra, muda, se em uma linha, repete, pergunta e guarda.",
-      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/conversa-natural.um",
-      "sha256": "fca3617c1c2e846e012fa09f062d104dbfea09fb865e6e7862d22ac25c5da620"
-    },
-    {
       "nome": "conversa",
       "descricao": "Solicita o nome da pessoa usuária e interage com ela.",
       "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/conversa.um",
       "sha256": "3f16ee8d6f2e4ac335ec79cdaa196091ae8e83a80488db15699902d9335b1db1"
+    },
+    {
+      "nome": "conversa-natural",
+      "descricao": "Formas de conversa da v0.5.0: cria, mostra, muda, se em uma linha, repete, pergunta e guarda.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/conversa-natural.um",
+      "sha256": "fca3617c1c2e846e012fa09f062d104dbfea09fb865e6e7862d22ac25c5da620"
     },
     {
       "nome": "discord",
@@ -107,6 +112,12 @@
       "descricao": "Funções (magias) e recursão; fatorial de 5 resulta em 120.",
       "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/magia.um",
       "sha256": "54a5cde5ed3508c01be4f8d60bbe8d12178eee0c1c7c3d83cb8b7c3d6d8fec69"
+    },
+    {
+      "nome": "multi-um",
+      "descricao": "Extensão multiUM da v0.6.0: truque \"chae\" eh (7) com mostrar (chae) produzindo 7, oie, mostra \"oi\" e mostra \"tchau\", \"nome\" é \"madoka\", mostar, se com e, expressão solta, valeu e multiUM_versao().",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/multi-um.um",
+      "sha256": "369c5f749815f2535a99dafa0300e6407c1df7d6d35d9496cd3a963668bc5a8b"
     },
     {
       "nome": "multilingue",
@@ -199,16 +210,21 @@
     "o brilho eh 42",
     "por favor, mostra o brilho",
     "obrigado",
-    "tchau"
+    "tchau",
+    "importar + \"multiUM\"",
+    "\"chae\" eh (7)",
+    "mostra \"oi\" e mostra \"tchau\"",
+    "oie",
+    "valeu"
   ],
   "atualizado_em": "2026-12-20",
   "apk": {
     "nome": "Univerdroid.apk",
-    "versao": "1.0.1",
+    "versao": "1.1.0",
     "pacote": "com.chaeeeeeeerim.univerdroid",
-    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.1/Univerdroid.apk",
-    "sha256": "befb40de448e04b013673eb91adfebfcc35b9f124c91ea83f8353e6c90f57f1a",
-    "tamanho_bytes": 177787,
-    "descricao": "Aplicativo Android oficial da University M+ (UM): editor, terminal, arquivos .um, bibliotecas, conversor Python, manual e atualizações pelo manifesto."
+    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.6.0/Univerdroid.apk",
+    "sha256": "1ca572bb5fdaf393460e7c346206b047807afcc7c9f2d9f60c227ee482749159",
+    "tamanho_bytes": 185979,
+    "descricao": "Aplicativo Android oficial da University M+ (UM) 1.1.0, com o núcleo UM 0.6.0 e a extensão multiUM: editor, terminal, arquivos .um, bibliotecas, conversor Python, manual e atualizações pelo manifesto."
   }
 }

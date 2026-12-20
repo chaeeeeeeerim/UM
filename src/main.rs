@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.5.1";
+pub const VERSAO: &str = "0.6.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -2898,6 +2898,2177 @@ pub fn unispeak_linguas_disponiveis() -> Vec<String> {
 }
 
 
+
+// ---------------------------------------------------------------- multiUM
+//
+// Extensao oficial `importar + "multiUM"` (v0.6.0): valida variacoes de
+// escrita e libera truques rapidos, normalizando o programa para a forma
+// canonica da UM antes da analise sintatica, como a UniSpeakEngine faz com
+// outras linguas. Exemplos:
+//   "chae" eh (7)          ->  a "chae" eh igual a (7)
+//   mostrar (chae)         ->  7
+//   oie, mostar "oi" e valeu
+//                          ->  oi, mostrar "oi"; obrigado
+// Sem importar a extensao, o comportamento e o atual; a unica excecao e o
+// truque reconhecivel (por exemplo `"chae" eh (7)` sem importar), que da
+// erro em portugues ensinando a importar a multiUM, sem executar nada.
+//
+// Regras de protecao, iguais as da UniSpeakEngine:
+// - textos entre aspas e comentarios nunca sao alterados;
+// - nome de caixinha, fichinha ou magia definido no programa ou na sessao
+//   nunca e corrigido, mesmo que pareca erro de digitacao de palavra-chave
+//   (uma caixinha chamada "mostar" continua sendo "mostar");
+// - palavra depois de ponto, de artigo ou de operador nao e palavra-chave;
+// - erro de digitacao leve (distancia de edicao 1) so e corrigido em
+//   palavra-chave longa (5 letras ou mais) e em posicao de palavra-chave;
+//   se duas palavras-chave diferentes estiverem a distancia 1, o erro
+//   apresenta as opcoes em portugues, sem adivinhar.
+
+/// Versao da extensao multiUM, devolvida por multiUM_versao().
+pub const MULTI_UM_VERSAO: &str = "0.6.0";
+
+const SAUDACOES_MULTI: &[&str] = &["oi", "oie", "ola", "eae", "ei", "opa"];
+const VERBOS_COMANDO_MULTI: &[&str] = &[
+    "mostrar", "mostra", "mostre", "imprimir", "falar", "diz", "show", "print",
+    "say", "muestra", "cria", "criar", "crie", "create", "crear", "crea",
+    "muda", "mudar", "mude", "troca", "troque", "change", "cambiar", "cambia",
+    "guarda", "guardar", "guarde", "pergunta", "pergunte", "ask", "pregunta",
+    "repete", "repetir", "repita", "repeat", "repite", "adiciona", "adicionar",
+    "adicione", "add", "apaga", "apagar", "aumenta", "diminui", "tira",
+    "se", "if", "si", "enquanto", "while", "mientras", "para", "for",
+    "magia", "tentar", "try", "devolver", "return", "importar", "import",
+    "usar", "use", "parar", "continuar", "dar",
+];
+
+/// Grupos de palavras-chave de comando para correcao de digitacao: cada
+/// grupo tem a forma canonica e as formas aceitas. A ambiguidade e medida
+/// entre grupos diferentes; "mostraa" esta a distancia 1 de "mostra" e de
+/// "mostrar", mas as duas levam a "mostrar", entao nao ha ambiguidade.
+const GRUPOS_COMANDO_MULTI: &[(&str, &[&str])] = &[
+    ("mostrar", &["mostrar", "mostra", "mostre", "muestra"]),
+    ("imprimir", &["imprimir"]),
+    ("falar", &["falar"]),
+    ("cria", &["cria", "criar", "crie", "crea", "crear"]),
+    ("muda", &["muda", "mudar", "mude", "troca", "troque", "cambia", "cambiar"]),
+    ("guarda", &["guarda", "guardar", "guarde"]),
+    ("pergunta", &["pergunta", "perguntar", "pergunte", "pregunta", "preguntar"]),
+    ("repete", &["repete", "repetir", "repita", "repite"]),
+    ("adiciona", &["adiciona", "adicionar", "adicione"]),
+    ("apaga", &["apaga", "apagar"]),
+    ("aumenta", &["aumenta", "aumentar"]),
+    ("diminui", &["diminui", "diminuir"]),
+    ("enquanto", &["enquanto", "mientras"]),
+    ("magia", &["magia"]),
+    ("devolver", &["devolver"]),
+    ("tentar", &["tentar"]),
+    ("importar", &["importar"]),
+    ("obrigado", &["obrigado", "obrigada", "valeu"]),
+    ("tchau", &["tchau"]),
+    ("então", &["entao", "entonces"]),
+    ("senão", &["senao", "sino"]),
+];
+
+/// Palavras-chave estruturais, corrigidas somente na posicao esperada da
+/// frase (depois de artigo, de "eh", de numero, de "para" etc.).
+const GRUPOS_ESTRUTURAIS_MULTI: &[(&str, &[&str])] = &[
+    ("caixinha", &["caixinha"]),
+    ("fichinha", &["fichinha"]),
+    ("chamada", &["chamada", "chamado"]),
+    ("valor", &["valor"]),
+    ("igual", &["igual"]),
+    ("então", &["entao"]),
+    ("senão", &["senao"]),
+    ("vezes", &["vezes"]),
+    ("existe", &["existe"]),
+    ("lista", &["lista"]),
+    ("cada", &["cada"]),
+];
+
+/// Palavras conhecidas que nunca sao erro de digitacao de outra.
+const PALAVRAS_CONHECIDAS_MULTI: &[&str] = &[
+    "a", "o", "os", "as", "um", "uma", "the", "an", "el", "la", "los", "las",
+    "un", "una", "e", "ou", "eh", "is", "es", "igual", "equal", "vale",
+    "equals", "se", "if", "si", "entao", "then", "entonces", "senao", "else",
+    "sino", "fim", "end", "fin", "enquanto", "while", "mientras", "para",
+    "cada", "each", "em", "in", "en", "na", "no", "de", "da", "do", "from",
+    "com", "with", "con", "por", "que", "for", "seja", "maior", "menor",
+    "greater", "less", "diferente", "different", "nao", "not", "sim",
+    "verdadeiro", "true", "yes", "falso", "false", "nada", "nenhum", "null",
+    "caixinha", "fichinha", "lista", "box", "card", "list", "cajita",
+    "ficha", "chamada", "chamado", "called", "llamada", "llamado", "valor",
+    "value", "itens", "items", "existe", "exists", "vezes", "vez", "times",
+    "veces", "magia", "magic", "tentar", "try", "pegar", "catch", "devolver",
+    "return", "parar", "stop", "continuar", "continue", "dar", "erro",
+    "error", "importar", "import", "usar", "use", "oi", "oie", "ola", "eae",
+    "ei", "opa", "hello", "hi", "hey", "hola", "obrigado", "obrigada",
+    "valeu", "thanks", "gracias", "tchau", "bye", "adios", "please", "favor",
+    "me", "resposta", "answer", "mostrar", "mostra", "mostre", "imprimir",
+    "falar", "diz", "show", "print", "say", "muestra", "cria", "criar",
+    "crie", "create", "crear", "crea", "muda", "mudar", "mude", "troca",
+    "troque", "change", "cambiar", "cambia", "guarda", "guardar", "guarde",
+    "pergunta", "perguntar", "pergunte", "ask", "pregunta", "preguntar",
+    "repete", "repetir", "repita", "repeat", "repite", "adiciona",
+    "adicionar", "adicione", "add", "apaga", "apagar", "delete", "remove",
+    "borra", "aumenta", "aumentar", "diminui", "diminuir", "tira", "quita",
+    "colocar", "faca", "do", "hacer",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+enum ParteMulti {
+    Palavra(String),
+    Texto(String),
+    Numero(String),
+    Simbolo(String),
+    Espaco(String),
+    Comentario(String),
+}
+
+impl ParteMulti {
+    fn texto(&self) -> &str {
+        match self {
+            ParteMulti::Palavra(s)
+            | ParteMulti::Texto(s)
+            | ParteMulti::Numero(s)
+            | ParteMulti::Simbolo(s)
+            | ParteMulti::Espaco(s)
+            | ParteMulti::Comentario(s) => s,
+        }
+    }
+    fn significativa(&self) -> bool {
+        !matches!(self, ParteMulti::Espaco(_) | ParteMulti::Comentario(_))
+    }
+    fn palavra_norm(&self) -> Option<String> {
+        match self {
+            ParteMulti::Palavra(p) => Some(norm(p)),
+            _ => None,
+        }
+    }
+    fn eh_palavra(&self, palavras: &[&str]) -> bool {
+        self.palavra_norm()
+            .map(|p| palavras.contains(&p.as_str()))
+            .unwrap_or(false)
+    }
+    fn eh_simbolo(&self, simbolos: &[&str]) -> bool {
+        match self {
+            ParteMulti::Simbolo(s) => simbolos.contains(&s.as_str()),
+            _ => false,
+        }
+    }
+    fn termina_valor(&self) -> bool {
+        matches!(
+            self,
+            ParteMulti::Texto(_) | ParteMulti::Numero(_)
+        ) || self.eh_simbolo(&[")", "]", "}"])
+            || (matches!(self, ParteMulti::Palavra(_))
+                && !self.eh_palavra(&[
+                    "e", "ou", "eh", "is", "es", "igual", "de", "para", "em",
+                    "com", "a", "o", "um", "uma", "the", "el", "la", "na",
+                    "no", "da", "do", "que", "for", "seja", "maior", "menor",
+                    "entao", "senao", "se", "enquanto", "cria", "criar",
+                    "mostra", "mostrar", "muda", "mudar", "guarda",
+                    "pergunta", "repete", "adiciona", "adicionar",
+                ]))
+    }
+    fn comeca_valor(&self) -> bool {
+        matches!(
+            self,
+            ParteMulti::Texto(_) | ParteMulti::Numero(_) | ParteMulti::Palavra(_)
+        ) || self.eh_simbolo(&["(", "[", "{", "-"])
+    }
+}
+
+/// Conteudo de um texto entre aspas, sem as aspas (sem desfazer escapes:
+/// serve para reconhecer nomes simples, como "multiUM").
+fn conteudo_texto_multi(parte: &ParteMulti) -> Option<String> {
+    let ParteMulti::Texto(t) = parte else {
+        return None;
+    };
+    let mut chars = t.chars();
+    let _ = chars.next();
+    let mut conteudo: String = chars.collect();
+    if conteudo.ends_with('"') || conteudo.ends_with('\'') || conteudo.ends_with('\u{00bb}') {
+        conteudo.pop();
+    }
+    Some(conteudo)
+}
+
+fn chave_nome_multi(nome: &str) -> String {
+    norm(nome).replace(['-', '_'], "")
+}
+
+/// Verdadeiro quando o nome escrito e a extensao multiUM, em qualquer
+/// caixa: multiUM, multiUm, MULTIUM, "multi-um".
+fn eh_nome_multi_um(parte: &ParteMulti) -> bool {
+    let nome = match parte {
+        ParteMulti::Palavra(p) => Some(p.clone()),
+        ParteMulti::Texto(_) => conteudo_texto_multi(parte),
+        _ => None,
+    };
+    nome.map(|n| chave_nome_multi(&n) == "multium")
+        .unwrap_or(false)
+}
+
+fn tokenizar_multi(fonte: &str) -> Vec<ParteMulti> {
+    let chars: Vec<char> = fonte.chars().collect();
+    let mut partes = Vec::new();
+    let mut i = 0usize;
+    let mut profundidade = 0usize;
+    let mut inicio_linha = true;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() {
+            let inicio = i;
+            while i < chars.len() && chars[i].is_whitespace() {
+                if chars[i] == '\n' {
+                    inicio_linha = true;
+                }
+                i += 1;
+            }
+            partes.push(ParteMulti::Espaco(chars[inicio..i].iter().collect()));
+            continue;
+        }
+        if c == '#' {
+            let inicio = i;
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            partes.push(ParteMulti::Comentario(
+                chars[inicio..i].iter().collect(),
+            ));
+            continue;
+        }
+        // "-- mostrar ..." e comando; "-- texto livre" e comentario, com as
+        // mesmas protecoes do analisador lexico (dentro de parenteses e
+        // subtracao de negativo, nunca comentario).
+        if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' && profundidade == 0 {
+            let resto: String = chars[i + 2..]
+                .iter()
+                .take_while(|ch| **ch != '\n')
+                .collect();
+            let resto_aparado = resto.trim_start();
+            let primeira: String = resto_aparado
+                .chars()
+                .take_while(|ch| ch.is_alphabetic() || *ch == '_')
+                .collect();
+            let chave = norm(&primeira);
+            let eh_comando = COMANDOS.contains(&chave.as_str())
+                || ["mostre", "mostar"].contains(&chave.as_str());
+            let antes_ok = inicio_linha
+                || (i > 0
+                    && (chars[i - 1].is_whitespace()
+                        || matches!(chars[i - 1], ';' | ':' | ',')));
+            let depois_ok = i + 2 >= chars.len() || chars[i + 2].is_whitespace();
+            if !eh_comando && antes_ok && depois_ok && (inicio_linha || !primeira.is_empty()) {
+                let inicio = i;
+                while i < chars.len() && chars[i] != '\n' {
+                    i += 1;
+                }
+                partes.push(ParteMulti::Comentario(
+                    chars[inicio..i].iter().collect(),
+                ));
+                continue;
+            }
+            partes.push(ParteMulti::Simbolo("--".to_string()));
+            i += 2;
+            inicio_linha = false;
+            continue;
+        }
+        inicio_linha = false;
+        if c == '"' || c == '\'' || c == '\u{00ab}' {
+            let fecha = if c == '\u{00ab}' { '\u{00bb}' } else { c };
+            let inicio = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == fecha {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            partes.push(ParteMulti::Texto(chars[inicio..i].iter().collect()));
+            continue;
+        }
+        if c.is_ascii_digit() {
+            let inicio = i;
+            let mut viu_ponto = false;
+            while i < chars.len()
+                && (chars[i].is_ascii_digit()
+                    || ((chars[i] == '.' || chars[i] == ',')
+                        && !viu_ponto
+                        && i + 1 < chars.len()
+                        && chars[i + 1].is_ascii_digit()))
+            {
+                if chars[i] == '.' || chars[i] == ',' {
+                    viu_ponto = true;
+                }
+                i += 1;
+            }
+            partes.push(ParteMulti::Numero(chars[inicio..i].iter().collect()));
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let inicio = i;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            partes.push(ParteMulti::Palavra(chars[inicio..i].iter().collect()));
+            continue;
+        }
+        let dois: String = chars[i..].iter().take(2).collect();
+        if ["==", "!=", "<=", ">="].contains(&dois.as_str()) {
+            partes.push(ParteMulti::Simbolo(dois));
+            i += 2;
+            continue;
+        }
+        if matches!(c, '(' | '[' | '{') {
+            profundidade += 1;
+        } else if matches!(c, ')' | ']' | '}') {
+            profundidade = profundidade.saturating_sub(1);
+        }
+        partes.push(ParteMulti::Simbolo(c.to_string()));
+        i += 1;
+    }
+    partes
+}
+
+fn significativos_multi(partes: &[ParteMulti]) -> Vec<usize> {
+    partes
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.significativa())
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn profundidades_multi(partes: &[ParteMulti]) -> Vec<usize> {
+    let mut profundidade = 0usize;
+    let mut saida = Vec::with_capacity(partes.len());
+    for parte in partes {
+        if parte.eh_simbolo(&[")", "]", "}"]) {
+            profundidade = profundidade.saturating_sub(1);
+        }
+        saida.push(profundidade);
+        if parte.eh_simbolo(&["(", "[", "{"]) {
+            profundidade += 1;
+        }
+    }
+    saida
+}
+
+fn linha_da_parte_multi(partes: &[ParteMulti], indice: usize) -> usize {
+    1 + partes[..indice.min(partes.len())]
+        .iter()
+        .map(|p| p.texto().matches('\n').count())
+        .sum::<usize>()
+}
+
+fn tem_quebra_entre_multi(partes: &[ParteMulti], de: usize, ate: usize) -> bool {
+    partes[de + 1..ate]
+        .iter()
+        .any(|p| p.texto().contains('\n'))
+}
+
+fn reconstruir_multi(partes: &[ParteMulti]) -> String {
+    partes.iter().map(|p| p.texto()).collect()
+}
+
+/// Distancia de edicao (Levenshtein) entre duas palavras ja normalizadas.
+fn distancia_edicao_multi(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut anterior: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut atual = vec![i];
+        for j in 1..=b.len() {
+            let custo = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            atual.push(
+                (anterior[j] + 1)
+                    .min(atual[j - 1] + 1)
+                    .min(anterior[j - 1] + custo),
+            );
+        }
+        anterior = atual;
+    }
+    anterior[b.len()]
+}
+
+/// Formas canonicas a distancia de edicao 1 da palavra, sem repetir.
+fn candidatos_typo_multi(
+    palavra: &str,
+    grupos: &[(&'static str, &[&str])],
+) -> Vec<&'static str> {
+    let mut saida: Vec<&'static str> = Vec::new();
+    if palavra.chars().count() < 5
+        || palavra.contains('_')
+        || !palavra.chars().all(|c| c.is_alphabetic())
+        || PALAVRAS_CONHECIDAS_MULTI.contains(&palavra)
+    {
+        return saida;
+    }
+    for (canonica, formas) in grupos {
+        if formas
+            .iter()
+            .any(|forma| distancia_edicao_multi(palavra, forma) == 1)
+            && !saida.contains(canonica)
+        {
+            saida.push(canonica);
+        }
+    }
+    saida
+}
+
+fn erro_ambiguidade_multi(
+    partes: &[ParteMulti],
+    indice: usize,
+    palavra: &str,
+    opcoes: &[&str],
+) -> ErroUm {
+    let lista = opcoes
+        .iter()
+        .map(|o| format!("\"{}\"", o))
+        .collect::<Vec<_>>()
+        .join(" ou ");
+    ErroUm::novo(
+        linha_da_parte_multi(partes, indice),
+        format!(
+            "a palavra \"{}\" pode ser {}; a multiUM não adivinha quando há duas opções",
+            palavra, lista
+        ),
+    )
+    .com_dica(format!(
+        "escreva a palavra desejada por extenso: {}",
+        opcoes.join(" ou ")
+    ))
+}
+
+/// Nomes definidos no programa (caixinha, fichinha, magia, parametro,
+/// item de para cada, nome do pegar), normalizados. Esses nomes nunca sao
+/// corrigidos nem confundidos com variacao de palavra-chave.
+fn nomes_definidos_multi(
+    partes: &[ParteMulti],
+    conhecidos: &HashSet<String>,
+) -> HashSet<String> {
+    let mut nomes: HashSet<String> = conhecidos.clone();
+    let sig = significativos_multi(partes);
+    let palavra = |pos: usize| -> Option<String> {
+        sig.get(pos).and_then(|i| partes[*i].palavra_norm())
+    };
+    let nome_em = |pos: usize| -> Option<String> {
+        let parte = &partes[*sig.get(pos)?];
+        match parte {
+            ParteMulti::Palavra(p) => Some(norm(p)),
+            ParteMulti::Texto(_) => conteudo_texto_multi(parte).map(|t| norm(&t)),
+            _ => None,
+        }
+    };
+    for pos in 0..sig.len() {
+        let Some(atual) = palavra(pos) else { continue };
+        match atual.as_str() {
+            "chamada" | "chamado" | "called" | "llamada" | "llamado" => {
+                if let Some(nome) = nome_em(pos + 1) {
+                    nomes.insert(nome);
+                }
+            }
+            "magia" | "magic" => {
+                if let Some(nome) = nome_em(pos + 1) {
+                    nomes.insert(nome);
+                }
+                // Parametros entre parenteses tambem sao nomes.
+                let mut q = pos + 2;
+                if sig.get(q).map(|i| partes[*i].eh_simbolo(&["("])).unwrap_or(false) {
+                    q += 1;
+                    while q < sig.len()
+                        && !partes[sig[q]].eh_simbolo(&[")"])
+                    {
+                        if let Some(nome) = nome_em(q) {
+                            nomes.insert(nome);
+                        }
+                        q += 1;
+                    }
+                }
+            }
+            "cada" | "each" => {
+                if let Some(nome) = nome_em(pos + 1) {
+                    nomes.insert(nome);
+                }
+            }
+            "pegar" | "catch" | "capturar" | "atrapar" => {
+                if let Some(nome) = nome_em(pos + 1) {
+                    nomes.insert(nome);
+                }
+            }
+            _ => {}
+        }
+        // Nome a esquerda de atribuicao ou de truque: nome = / nome eh /
+        // nome igual / "nome" eh / a "nome" ... / muda "nome" ...
+        let seguinte = palavra(pos + 1).unwrap_or_default();
+        let seguinte_simbolo = sig
+            .get(pos + 1)
+            .map(|i| partes[*i].eh_simbolo(&["="]))
+            .unwrap_or(false);
+        if seguinte_simbolo
+            || ["eh", "e", "igual", "existe", "exists", "vale"].contains(&seguinte.as_str())
+        {
+            if let Some(nome) = nome_em(pos) {
+                nomes.insert(nome);
+            }
+        }
+        // Artigo so define nome no inicio do comando (a "x" eh igual a,
+        // o brilho eh 42); no meio da frase ele acompanha palavra-chave
+        // ou nome ja definido (com o valor, mostra o brilho).
+        let artigo_no_inicio = ["a", "o", "the", "el", "la"]
+            .contains(&atual.as_str())
+            && (pos == 0
+                || tem_quebra_entre_multi(partes, sig[pos - 1], sig[pos])
+                || partes[sig[pos - 1]].eh_simbolo(&[";", ":", ","])
+                || partes[sig[pos - 1]].eh_palavra(&[
+                    "entao", "senao", "fim", "end", "fin",
+                ]));
+        if artigo_no_inicio
+            || ["muda", "mudar", "mude", "troca", "troque", "change",
+                "cambia", "apaga", "apagar", "delete"]
+                .contains(&atual.as_str())
+        {
+            if let Some(nome) = nome_em(pos + 1) {
+                nomes.insert(nome);
+            }
+            // muda o brilho / apaga a caixinha "brilho"
+            if palavra(pos + 1)
+                .map(|p| {
+                    ["o", "a", "the", "el", "la", "caixinha", "fichinha", "lista"]
+                        .contains(&p.as_str())
+                })
+                .unwrap_or(false)
+            {
+                if let Some(nome) = nome_em(pos + 2) {
+                    nomes.insert(nome);
+                }
+            }
+        }
+        if atual == "em" || atual == "in" || atual == "en" {
+            // guarda 42 em "brilho": o destino tambem e nome definido.
+            if let Some(nome) = nome_em(pos + 1) {
+                nomes.insert(nome);
+            }
+        }
+    }
+    nomes
+}
+
+/// Posicao (no vetor de significativos) do inicio do comando/segmento ao
+/// qual a posicao pertence: volta ate quebra de linha, ;, :, virgula,
+/// entao, senao ou fim.
+fn inicio_segmento_multi(partes: &[ParteMulti], sig: &[usize], pos: usize) -> usize {
+    let mut inicio = pos;
+    while inicio > 0 {
+        let anterior = &partes[sig[inicio - 1]];
+        if tem_quebra_entre_multi(partes, sig[inicio - 1], sig[inicio]) {
+            break;
+        }
+        if anterior.eh_simbolo(&[";", ":", ","])
+            || anterior.eh_palavra(&[
+                "entao", "then", "entonces", "senao", "else", "sino", "fim",
+                "end", "fin",
+            ])
+        {
+            break;
+        }
+        inicio -= 1;
+    }
+    inicio
+}
+
+fn primeira_palavra_segmento_multi(
+    partes: &[ParteMulti],
+    sig: &[usize],
+    pos: usize,
+) -> Option<String> {
+    let inicio = inicio_segmento_multi(partes, sig, pos);
+    partes[sig[inicio]].palavra_norm()
+}
+
+/// Verdadeiro quando a posicao inicia um comando: inicio do programa ou
+/// da linha, depois de ;, :, virgula, entao, senao, fim, saudacao,
+/// gentileza, "vezes" (corpo do repete) ou depois de um valor completo na
+/// mesma linha (`a "x" eh igual a (7) mostra x`, como no programa de uma
+/// linha so). Dentro de parenteses e depois de operador nunca e comando.
+fn eh_inicio_comando_multi(
+    partes: &[ParteMulti],
+    sig: &[usize],
+    profundidades: &[usize],
+    pos: usize,
+) -> bool {
+    if profundidades[sig[pos]] > 0 {
+        return false;
+    }
+    if pos == 0 {
+        return true;
+    }
+    let anterior = &partes[sig[pos - 1]];
+    if tem_quebra_entre_multi(partes, sig[pos - 1], sig[pos]) {
+        if anterior.eh_simbolo(&[
+            "+", "-", "*", "/", "%", "=", "==", "!=", "<", ">", "<=", ">=",
+            "(", "[", "{", ".", ",",
+        ]) {
+            return false;
+        }
+        if anterior.eh_palavra(&[
+            "e", "ou", "eh", "is", "es", "igual", "de", "para", "em", "com",
+            "a", "o", "um", "uma", "the", "el", "la", "na", "no", "da", "do",
+            "que", "for", "seja", "maior", "menor", "chamada", "chamado",
+        ]) {
+            return false;
+        }
+        return true;
+    }
+    if anterior.eh_simbolo(&[";", ":", ",", "--"]) {
+        return true;
+    }
+    if anterior.eh_palavra(&[
+        "entao", "then", "entonces", "senao", "else", "sino", "fim", "end",
+        "fin", "faca", "do", "hacer", "favor", "please", "vezes", "vez",
+        "times", "veces", "oi", "oie", "ola", "eae", "ei", "opa", "hello",
+        "hi", "hey", "hola", "obrigado", "obrigada", "valeu", "tchau",
+        "thanks", "gracias", "bye", "adios",
+    ]) {
+        return true;
+    }
+    // Depois de um valor completo, uma palavra de comando inicia outro
+    // comando na mesma linha, exceto na condicao do se/enquanto, onde ela
+    // pode ser o nome de uma caixinha (`se chae mostra entao` nao existe,
+    // mas `se mostra entao` e a caixinha "mostra").
+    if anterior.termina_valor() {
+        let segmento = primeira_palavra_segmento_multi(partes, sig, pos)
+            .unwrap_or_default();
+        if ["se", "if", "si", "enquanto", "while", "mientras"]
+            .contains(&segmento.as_str())
+        {
+            return false;
+        }
+        if let Some(palavra) = partes[sig[pos]].palavra_norm() {
+            if ["entao", "then", "entonces", "senao", "else", "sino", "fim",
+                "end", "fin"]
+                .contains(&palavra.as_str())
+            {
+                return true;
+            }
+            return VERBOS_COMANDO_MULTI.contains(&palavra.as_str())
+                || SAUDACOES_MULTI.contains(&palavra.as_str())
+                || ["obrigado", "obrigada", "valeu", "tchau"]
+                    .contains(&palavra.as_str())
+                || !candidatos_typo_multi(&palavra, GRUPOS_COMANDO_MULTI).is_empty();
+        }
+        // Texto de truque depois de valor: mostra "oi" "chae" eh (7)
+        if matches!(partes[sig[pos]], ParteMulti::Texto(_)) {
+            if let Some(seguinte) = sig.get(pos + 1) {
+                return partes[*seguinte].eh_palavra(&["eh", "e", "igual"])
+                    || partes[*seguinte].eh_simbolo(&["="]);
+            }
+        }
+    }
+    false
+}
+
+/// A linha de importacao da extensao, em portugues, ingles ou espanhol,
+/// com ou sem aspas e em qualquer caixa:
+/// importar + "multiUM" / import + multiUM / importar + MULTIUM.
+fn tem_import_multi_um(fonte: &str) -> bool {
+    let partes = tokenizar_multi(fonte);
+    let sig = significativos_multi(&partes);
+    sig.windows(3).any(|janela| {
+        partes[janela[0]].eh_palavra(&["importar", "import", "usar", "use"])
+            && partes[janela[1]].eh_simbolo(&["+"])
+            && eh_nome_multi_um(&partes[janela[2]])
+    })
+}
+
+/// Canonicaliza a linha de importacao para importar + "multiUM".
+fn canonicalizar_import_multi(partes: &mut [ParteMulti]) {
+    let sig = significativos_multi(partes);
+    for janela in sig.windows(3) {
+        if partes[janela[0]].eh_palavra(&["importar", "import", "usar", "use"])
+            && partes[janela[1]].eh_simbolo(&["+"])
+            && eh_nome_multi_um(&partes[janela[2]])
+        {
+            partes[janela[0]] = ParteMulti::Palavra("importar".to_string());
+            partes[janela[2]] = ParteMulti::Texto("\"multiUM\"".to_string());
+        }
+    }
+}
+
+/// Comandos ligados por "e": mostra "oi" e mostra "tchau" vira
+/// mostra "oi"; mostrar "tchau". O "e" logico nao e tocado: dentro de
+/// parenteses, na condicao do se/enquanto antes do entao, no para cada e
+/// no repete antes do corpo, e em `pergunta ... e guarda em ...`, ele
+/// continua sendo o "e" da frase ou da expressao. Tambem vale para
+/// "and" e "y" ligando comandos em ingles e espanhol.
+fn separar_comandos_por_e_multi(
+    partes: &mut [ParteMulti],
+) -> Result<(), ErroUm> {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        if profundidades[indice] > 0
+            || !partes[indice].eh_palavra(&["e", "and", "y"])
+            || pos == 0
+            || pos + 1 >= sig.len()
+        {
+            continue;
+        }
+        if tem_quebra_entre_multi(partes, sig[pos - 1], indice)
+            || tem_quebra_entre_multi(partes, indice, sig[pos + 1])
+        {
+            continue;
+        }
+        let anterior = &partes[sig[pos - 1]];
+        if !anterior.termina_valor() {
+            continue;
+        }
+        // O seguinte precisa iniciar um comando de verdade, com argumento
+        // ou sozinho (saudacao, gentileza, truque de atribuicao).
+        let seguinte = &partes[sig[pos + 1]];
+        let seguinte_palavra = seguinte.palavra_norm().unwrap_or_default();
+        let seguinte_inicia = if VERBOS_COMANDO_MULTI.contains(&seguinte_palavra.as_str())
+            || SAUDACOES_MULTI.contains(&seguinte_palavra.as_str())
+            || ["obrigado", "obrigada", "valeu", "tchau", "por"]
+                .contains(&seguinte_palavra.as_str())
+            || !candidatos_typo_multi(&seguinte_palavra, GRUPOS_COMANDO_MULTI).is_empty()
+        {
+            // Verbo de comando precisa de argumento depois dele, para
+            // `mostrar a e mostra` continuar sendo expressao logica.
+            let precisa_argumento = !SAUDACOES_MULTI.contains(&seguinte_palavra.as_str())
+                && !["obrigado", "obrigada", "valeu", "tchau"]
+                    .contains(&seguinte_palavra.as_str());
+            !precisa_argumento
+                || sig
+                    .get(pos + 2)
+                    .map(|i| {
+                        !tem_quebra_entre_multi(partes, sig[pos + 1], *i)
+                            && !partes[*i].eh_simbolo(&[";", ")"])
+                            && !partes[*i].eh_palavra(&["fim", "end", "fin"])
+                    })
+                    .unwrap_or(false)
+        } else if matches!(seguinte, ParteMulti::Texto(_)) {
+            // Truque depois do e: mostra "oi" e "chae" eh (7)
+            sig.get(pos + 2)
+                .map(|i| {
+                    partes[*i].eh_palavra(&["eh", "e", "igual"])
+                        || partes[*i].eh_simbolo(&["="])
+                })
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        if !seguinte_inicia {
+            continue;
+        }
+        // Guardas de frase: condicao e corpo ainda nao abertos.
+        let inicio = inicio_segmento_multi(partes, &sig, pos);
+        let primeira = partes[sig[inicio]].palavra_norm().unwrap_or_default();
+        let segmento_tem = |palavras: &[&str]| {
+            (inicio..pos).any(|q| partes[sig[q]].eh_palavra(palavras))
+        };
+        let segmento_tem_simbolo = |simbolos: &[&str]| {
+            (inicio..pos).any(|q| partes[sig[q]].eh_simbolo(simbolos))
+        };
+        if ["se", "if", "si", "enquanto", "while", "mientras"]
+            .contains(&primeira.as_str())
+            && !segmento_tem(&["entao", "then", "entonces"])
+            && !segmento_tem_simbolo(&[":", ","])
+        {
+            continue;
+        }
+        if ["para", "for", "repete", "repetir", "repita", "repeat", "repite",
+             "magia", "magic", "tentar", "try"]
+            .contains(&primeira.as_str())
+            && !segmento_tem_simbolo(&[":"])
+            && !segmento_tem(&["entao", "then", "entonces", "faca", "do"])
+        {
+            continue;
+        }
+        // pergunta "Qual eh o seu nome?" e guarda em "nome": o e e da frase.
+        if (["pergunta", "pergunte", "perguntar", "ask", "pregunta", "preguntar"].contains(&primeira.as_str())
+            || candidatos_typo_multi(&primeira, GRUPOS_COMANDO_MULTI)
+                .contains(&"pergunta"))
+            && ["guarda", "guardar", "guarde", "save", "store"]
+                .contains(&seguinte_palavra.as_str())
+        {
+            continue;
+        }
+        // Corpo de uma linha so do se/repete/para/enquanto: o segundo
+        // comando ficaria fora do bloco, entao o e nao separa aqui. Em
+        // bloco de varias linhas, cada linha separa normalmente:
+        //   repete 3 vezes
+        //     mostra "oi" e mostra "tchau"
+        //   fim
+        let mut inicio_linha = pos;
+        while inicio_linha > 0
+            && !tem_quebra_entre_multi(
+                partes,
+                sig[inicio_linha - 1],
+                sig[inicio_linha],
+            )
+        {
+            inicio_linha -= 1;
+        }
+        let abre_corpo = (inicio_linha..pos).any(|q| {
+            partes[sig[q]].eh_palavra(&[
+                "se", "if", "si", "enquanto", "while", "mientras", "repete",
+                "repetir", "repita", "repeat", "repite", "para", "for",
+            ])
+        });
+        let tem_abertura = (inicio_linha..pos).any(|q| {
+            partes[sig[q]].eh_palavra(&["entao", "then", "entonces", "faca", "do"])
+                || partes[sig[q]].eh_simbolo(&[":"])
+        });
+        let tem_fim = (inicio_linha..pos).any(|q| {
+            partes[sig[q]].eh_palavra(&["fim", "end", "fin"])
+        });
+        if abre_corpo && tem_abertura && !tem_fim {
+            return Err(ErroUm::novo(
+                linha_da_parte_multi(partes, indice),
+                "comandos ligados por \"e\" dentro do corpo de uma linha só do se, do enquanto, do repete ou do para cada ainda não são separados pela multiUM",
+            )
+            .com_dica(
+                "escreva o bloco em várias linhas e ligue os comandos dentro dele: repete 2 vezes, na linha seguinte mostra \"oi\" e mostra \"tchau\", e depois fim",
+            ));
+        }
+        partes[indice] = ParteMulti::Simbolo(";".to_string());
+    }
+    Ok(())
+}
+
+/// Virgula ligando comandos: "chae" eh (7), mostra chae. A virgula da
+/// condicao do se, da lista de itens e dos ingredientes nao e tocada
+/// (profundidade maior que zero, ou segmento que comeca com se, cria,
+/// repete, para, magia ou pergunta).
+fn separar_comandos_por_virgula_multi(partes: &mut [ParteMulti]) {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        if profundidades[indice] > 0
+            || !partes[indice].eh_simbolo(&[","])
+            || pos == 0
+            || pos + 1 >= sig.len()
+            || tem_quebra_entre_multi(partes, indice, sig[pos + 1])
+        {
+            continue;
+        }
+        if !partes[sig[pos - 1]].termina_valor() {
+            continue;
+        }
+        let seguinte = partes[sig[pos + 1]].palavra_norm().unwrap_or_default();
+        if !VERBOS_COMANDO_MULTI.contains(&seguinte.as_str())
+            && !SAUDACOES_MULTI.contains(&seguinte.as_str())
+            && candidatos_typo_multi(&seguinte, GRUPOS_COMANDO_MULTI).is_empty()
+        {
+            continue;
+        }
+        let primeira = primeira_palavra_segmento_multi(partes, &sig, pos)
+            .unwrap_or_default();
+        if ["se", "if", "si", "enquanto", "while", "mientras", "cria",
+             "criar", "crie", "create", "crear", "crea", "repete", "repetir",
+             "repita", "para", "for", "magia", "pergunta", "pergunte",
+             "adiciona", "adicionar", "adicione", "oi", "oie", "ola", "eae",
+             "ei", "opa", "hello", "hi", "hey", "hola", "por", "please",
+             "obrigado", "obrigada", "valeu", "thanks", "gracias", "tchau",
+             "bye", "adios"]
+            .contains(&primeira.as_str())
+        {
+            continue;
+        }
+        partes[indice] = ParteMulti::Simbolo(";".to_string());
+    }
+}
+
+/// Saudacoes e gentilezas: oie/ola/olá/eae/ei/opa viram oi, valeu vira
+/// obrigado. Nome definido com a mesma grafia nao e saudacao.
+fn canonicalizar_saudacoes_multi(partes: &mut Vec<ParteMulti>, nomes: &HashSet<String>) {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    // De tras para frente, para a insercao da virgula nao deslocar indices.
+    for pos in (0..sig.len()).rev() {
+        let indice = sig[pos];
+        let Some(palavra) = partes[indice].palavra_norm() else {
+            continue;
+        };
+        let eh_saudacao = SAUDACOES_MULTI.contains(&palavra.as_str());
+        if !eh_saudacao && palavra != "valeu" {
+            continue;
+        }
+        if nomes.contains(&palavra)
+            || !eh_inicio_comando_multi(partes, &sig, &profundidades, pos)
+        {
+            continue;
+        }
+        // oie eh 7 e atribuicao a caixinha "oie", nao saudacao.
+        if let Some(seguinte) = sig.get(pos + 1) {
+            if !tem_quebra_entre_multi(partes, indice, *seguinte)
+                && (partes[*seguinte].eh_palavra(&["eh", "e", "igual"])
+                    || partes[*seguinte].eh_simbolo(&["=", "("]))
+            {
+                continue;
+            }
+        }
+        partes[indice] = ParteMulti::Palavra(
+            if eh_saudacao { "oi" } else { "obrigado" }.to_string(),
+        );
+        // oie mostra "oi" -> oi, mostrar "oi": a virgula separa a saudacao
+        // do comando, como na forma de conversa.
+        if eh_saudacao {
+            if let Some(seguinte) = sig.get(pos + 1) {
+                let seguinte_palavra =
+                    partes[*seguinte].palavra_norm().unwrap_or_default();
+                if !tem_quebra_entre_multi(partes, indice, *seguinte)
+                    && (VERBOS_COMANDO_MULTI.contains(&seguinte_palavra.as_str())
+                        || !candidatos_typo_multi(
+                            &seguinte_palavra,
+                            GRUPOS_COMANDO_MULTI,
+                        )
+                        .is_empty())
+                {
+                    partes.insert(indice + 1, ParteMulti::Simbolo(",".to_string()));
+                }
+            }
+        }
+    }
+}
+
+/// Contexto esperado de cada palavra-chave estrutural. Devolve verdadeiro
+/// quando a posicao e a posicao daquela palavra na frase.
+fn contexto_estrutural_multi(
+    canonica: &str,
+    partes: &[ParteMulti],
+    sig: &[usize],
+    pos: usize,
+) -> bool {
+    let anterior = if pos > 0 {
+        Some(&partes[sig[pos - 1]])
+    } else {
+        None
+    };
+    let anterior_palavra = anterior
+        .and_then(|p| p.palavra_norm())
+        .unwrap_or_default();
+    let seguinte = sig.get(pos + 1).map(|i| &partes[*i]);
+    let primeira = primeira_palavra_segmento_multi(partes, sig, pos)
+        .unwrap_or_default();
+    let anterior_eh_ou_typo = |formas: &[&str]| {
+        formas.contains(&anterior_palavra.as_str())
+            || formas.iter().any(|forma| {
+                anterior_palavra.chars().count() >= 5
+                    && distancia_edicao_multi(&anterior_palavra, forma) == 1
+            })
+    };
+    match canonica {
+        "caixinha" | "fichinha" | "lista" => {
+            anterior_eh_ou_typo(&[
+                "a", "o", "um", "uma", "na", "no", "da", "do", "de", "em",
+                "the", "el", "la", "un", "una",
+            ]) || ["cria", "criar", "crie", "adiciona", "adicionar", "adicione",
+                  "tira", "para", "apaga"]
+                .contains(&primeira.as_str())
+                && anterior.is_some()
+                && !anterior.map(|p| p.eh_simbolo(&[".", "(", ","])).unwrap_or(false)
+        }
+        "chamada" => anterior_eh_ou_typo(&[
+            "caixinha", "fichinha", "lista", "box", "card", "list", "cajita",
+            "ficha",
+        ]),
+        "valor" => anterior_eh_ou_typo(&[
+            "o", "a", "um", "uma", "com", "de", "the", "el", "la",
+        ]),
+        "igual" => {
+            (["eh", "e", "is", "es", "for", "seja", "ou"]
+                .contains(&anterior_palavra.as_str())
+                || anterior.map(|p| p.termina_valor()).unwrap_or(false))
+                && seguinte.map(|p| p.comeca_valor()).unwrap_or(false)
+        }
+        "então" => {
+            ["se", "if", "si", "enquanto", "while", "mientras", "senao"]
+                .contains(&primeira.as_str())
+                && anterior.map(|p| p.termina_valor()).unwrap_or(false)
+        }
+        "senão" => false, // tratado na posicao de comando
+        "vezes" => {
+            anterior
+                .map(|p| {
+                    matches!(p, ParteMulti::Numero(_))
+                        || p.eh_simbolo(&[")"])
+                        || matches!(p, ParteMulti::Palavra(_))
+                })
+                .unwrap_or(false)
+                && ["repete", "repetir", "repita", "repeat", "repite"]
+                    .contains(&primeira.as_str())
+        }
+        "existe" => anterior
+            .map(|p| matches!(p, ParteMulti::Texto(_) | ParteMulti::Palavra(_)))
+            .unwrap_or(false),
+        "cada" => ["para", "for"].contains(&anterior_palavra.as_str()),
+        _ => false,
+    }
+}
+
+/// Correcao de digitacao leve e de acento em palavra-chave:
+/// - no inicio do comando, mostar/criia/perguta viram mostrar/cria/
+///   pergunta; ambiguidade entre dois grupos e erro com as opcoes;
+/// - na posicao estrutural da frase, caixina/chamda/valoor/igua/emtao/
+///   vezess/existi viram caixinha/chamada/valor/igual/entao/vezes/existe;
+/// - acento faltando ou sobrando em palavra-chave conhecida e
+///   canonicalizado na mesma posicao (entao/então/êntão, senao/senão,
+///   olá, mostrá r, caixinhá), sem tocar em nome definido.
+fn corrigir_palavras_chave_multi(
+    partes: &mut [ParteMulti],
+    nomes: &HashSet<String>,
+) -> Result<(), ErroUm> {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        let Some(palavra) = partes[indice].palavra_norm() else {
+            continue;
+        };
+        if nomes.contains(&palavra) || palavra.contains('_') {
+            continue;
+        }
+        let seguinte = sig.get(pos + 1).map(|i| &partes[*i]);
+        // Nome a esquerda de atribuicao ou chamada de magia nao e
+        // palavra-chave: mostar eh 7, mostar() com magia definida ou nao.
+        if seguinte
+            .map(|p| {
+                p.eh_simbolo(&["=", "("])
+                    || p.eh_palavra(&["eh", "e", "igual"])
+            })
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let inicio_comando =
+            eh_inicio_comando_multi(partes, &sig, &profundidades, pos);
+        if inicio_comando {
+            // Acento em palavra de comando conhecida: mostrá r, criá, mudá.
+            let canonica_exata = GRUPOS_COMANDO_MULTI.iter().find_map(|(canonica, formas)| {
+                if formas.contains(&palavra.as_str()) {
+                    Some(*canonica)
+                } else {
+                    None
+                }
+            });
+            if let Some(canonica) = canonica_exata {
+                partes[indice] = ParteMulti::Palavra(canonica.to_string());
+                continue;
+            }
+            let candidatos = candidatos_typo_multi(&palavra, GRUPOS_COMANDO_MULTI);
+            if candidatos.len() > 1 {
+                return Err(erro_ambiguidade_multi(
+                    partes,
+                    indice,
+                    partes[indice].texto(),
+                    &candidatos,
+                ));
+            }
+            if let Some(canonica) = candidatos.first() {
+                // Verbo corrigido precisa de argumento, para uma palavra
+                // solta parecida com verbo continuar sendo nome solto.
+                let precisa_argumento = !["obrigado", "tchau", "então", "senão"]
+                    .contains(canonica);
+                let tem_argumento = seguinte
+                    .map(|p| {
+                        !tem_quebra_entre_multi(partes, indice, sig[pos + 1])
+                            && !p.eh_simbolo(&[";", ")"])
+                            && !p.eh_palavra(&["fim", "end", "fin"])
+                    })
+                    .unwrap_or(false);
+                if !precisa_argumento || tem_argumento {
+                    partes[indice] = ParteMulti::Palavra(canonica.to_string());
+                    continue;
+                }
+            }
+        }
+        // Posicao estrutural, fora de parenteses.
+        if profundidades[indice] > 0 {
+            continue;
+        }
+        // Grafia exata conhecida com acento faltando ou sobrando.
+        let mut corrigiu = false;
+        for (canonica, formas) in GRUPOS_ESTRUTURAIS_MULTI {
+            if formas.contains(&palavra.as_str())
+                && contexto_estrutural_multi(canonica, partes, &sig, pos)
+            {
+                if partes[indice].texto() != *canonica {
+                    partes[indice] = ParteMulti::Palavra(canonica.to_string());
+                }
+                corrigiu = true;
+                break;
+            }
+        }
+        if corrigiu {
+            continue;
+        }
+        let candidatos: Vec<&str> =
+            candidatos_typo_multi(&palavra, GRUPOS_ESTRUTURAIS_MULTI)
+                .into_iter()
+                .filter(|canonica| {
+                    contexto_estrutural_multi(canonica, partes, &sig, pos)
+                })
+                .collect();
+        if candidatos.len() > 1 {
+            return Err(erro_ambiguidade_multi(
+                partes,
+                indice,
+                partes[indice].texto(),
+                &candidatos,
+            ));
+        }
+        if let Some(canonica) = candidatos.first() {
+            partes[indice] = ParteMulti::Palavra(canonica.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Formas verbais no inicio do comando viram a forma canonica:
+/// mostra/mostre -> mostrar, cria/crie/criar -> cria, muda/mude/troca/
+/// troque/mudar -> muda, guarda/guarde/guardar -> guarda, pergunta/
+/// pergunte -> pergunta, repete/repita/repetir -> repete, adiciona/
+/// adicione/adicionar -> adiciona. Ingles e espanhol ficam como estao,
+/// pois ja sao formas canonicas alternativas da UM.
+fn canonicalizar_verbos_multi(partes: &mut [ParteMulti], nomes: &HashSet<String>) {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        let Some(palavra) = partes[indice].palavra_norm() else {
+            continue;
+        };
+        if nomes.contains(&palavra) {
+            continue;
+        }
+        let canonica = match palavra.as_str() {
+            "mostra" | "mostre" => "mostrar",
+            "crie" | "criar" => "cria",
+            "mude" | "troca" | "troque" | "mudar" => "muda",
+            "guarde" | "guardar" => "guarda",
+            "pergunte" => "pergunta",
+            // perguntar sem parenteses e a frase de pergunta:
+            // perguntar "Qual eh o seu nome?" e guarda em "nome"
+            "perguntar"
+                if sig
+                    .get(pos + 1)
+                    .map(|i| matches!(partes[*i], ParteMulti::Texto(_)))
+                    .unwrap_or(false) =>
+            {
+                "pergunta"
+            }
+            "repita" | "repetir" => "repete",
+            "adicione" | "adicionar" => "adiciona",
+            _ => continue,
+        };
+        if !eh_inicio_comando_multi(partes, &sig, &profundidades, pos) {
+            // pergunta ... e guarde em "nome": o guarde e da frase.
+            let da_frase_pergunta = palavra == "guarde"
+                && pos >= 1
+                && partes[sig[pos - 1]].eh_palavra(&["e", "and", "y"])
+                && ["pergunta", "pergunte", "ask", "pregunta"].contains(
+                    &primeira_palavra_segmento_multi(partes, &sig, pos)
+                        .unwrap_or_default()
+                        .as_str(),
+                );
+            if !da_frase_pergunta {
+                continue;
+            }
+        }
+        // Nome a esquerda de atribuicao ou chamada nao e verbo:
+        // mostra eh 7, troca(...) e chamada.
+        if let Some(seguinte) = sig.get(pos + 1) {
+            if partes[*seguinte].eh_simbolo(&["=", "("])
+                || partes[*seguinte].eh_palavra(&["eh", "e", "igual"])
+            {
+                continue;
+            }
+        }
+        partes[indice] = ParteMulti::Palavra(canonica.to_string());
+    }
+}
+
+/// cria uma caixinha chamada "x" igual 7 / = 7 / e 7: o operador depois
+/// do nome vira eh igual a, que a frase de criacao ja entende.
+fn canonicalizar_cria_chamada_multi(partes: &mut [ParteMulti]) {
+    let sig = significativos_multi(partes);
+    for pos in (0..sig.len()).rev() {
+        let indice = sig[pos];
+        let eh_operador = partes[indice].eh_palavra(&["igual"])
+            || partes[indice].eh_simbolo(&["="]);
+        if !eh_operador || pos < 2 {
+            continue;
+        }
+        if !partes[sig[pos - 2]].eh_palavra(&[
+            "chamada", "chamado", "called", "llamada", "llamado",
+        ]) {
+            continue;
+        }
+        let primeira = primeira_palavra_segmento_multi(partes, &sig, pos)
+            .unwrap_or_default();
+        if !["cria", "criar", "crie", "create", "crear", "crea"]
+            .contains(&primeira.as_str())
+        {
+            continue;
+        }
+        partes[indice] = ParteMulti::Palavra("eh igual a".to_string());
+        // igual a: o "a" seguinte sai, pois ja esta na forma canonica.
+        if let Some(seguinte) = sig.get(pos + 1) {
+            if partes[*seguinte].eh_palavra(&["a", "to"]) {
+                partes[*seguinte] = ParteMulti::Espaco(String::new());
+            }
+        }
+    }
+}
+
+/// Comparacoes: "e"/"é" como "eh" e igual/igual a/eh igual a equivalentes.
+/// - nome e igual a valor -> nome eh igual a valor (em qualquer posicao,
+///   inclusive dentro de parenteses);
+/// - na condicao do se/enquanto, nome eh valor, nome e 7, nome é "texto"
+///   e nome = valor viram nome eh igual a valor, sem quebrar o e logico
+///   entre duas caixinhas (`se a e b entao` continua logico);
+/// - igual sem o "a" depois de eh/for/ou ganha o "a" canonico.
+fn canonicalizar_comparacoes_multi(
+    partes: &mut Vec<ParteMulti>,
+    nomes: &HashSet<String>,
+) {
+    let sig = significativos_multi(partes);
+    let profundidades = profundidades_multi(partes);
+    for pos in (0..sig.len()).rev() {
+        let indice = sig[pos];
+        // Caixinha chamada "a" ou "o" na condicao ou no mostrar nao e
+        // artigo: se a e b entao -> se (a) e b entao.
+        if partes[indice].eh_palavra(&["a", "o", "the", "el", "la"])
+            && nomes.contains(&partes[indice].palavra_norm().unwrap_or_default())
+            && pos >= 1
+            && partes[sig[pos - 1]].eh_palavra(&[
+                "se", "if", "si", "enquanto", "while", "mientras", "mostrar",
+                "mostra", "mostre", "show", "muestra",
+            ])
+            && sig
+                .get(pos + 1)
+                .map(|i| {
+                    partes[*i].eh_palavra(&["e", "ou", "eh", "igual", "and", "y"])
+                        || partes[*i].eh_simbolo(&["==", "!="])
+                })
+                .unwrap_or(false)
+        {
+            partes.insert(indice + 1, ParteMulti::Simbolo(")".to_string()));
+            partes.insert(indice, ParteMulti::Simbolo("(".to_string()));
+            continue;
+        }
+        // e/é igual -> eh igual
+        if partes[indice].eh_palavra(&["e"])
+            && sig
+                .get(pos + 1)
+                .map(|i| partes[*i].eh_palavra(&["igual", "equal"]))
+                .unwrap_or(false)
+        {
+            partes[indice] = ParteMulti::Palavra("eh".to_string());
+            continue;
+        }
+        // igual sem a: eh igual 7 -> eh igual a 7
+        if partes[indice].eh_palavra(&["igual"])
+            && pos >= 1
+            && partes[sig[pos - 1]].eh_palavra(&["eh", "for", "seja", "ou"])
+            && sig
+                .get(pos + 1)
+                .map(|i| {
+                    !partes[*i].eh_palavra(&["a", "to"]) && partes[*i].comeca_valor()
+                })
+                .unwrap_or(false)
+        {
+            partes.insert(
+                indice + 1,
+                ParteMulti::Palavra("a".to_string()),
+            );
+            partes.insert(indice + 1, ParteMulti::Espaco(" ".to_string()));
+            continue;
+        }
+        // Condicao do se/enquanto, antes do entao/dois-pontos/virgula.
+        if profundidades[indice] > 0 || pos == 0 {
+            continue;
+        }
+        let primeira = primeira_palavra_segmento_multi(partes, &sig, pos)
+            .unwrap_or_default();
+        if !["se", "if", "si", "enquanto", "while", "mientras"]
+            .contains(&primeira.as_str())
+        {
+            continue;
+        }
+        let anterior = &partes[sig[pos - 1]];
+        if !anterior.termina_valor() {
+            continue;
+        }
+        let seguinte = sig.get(pos + 1).map(|i| &partes[*i]);
+        let seguinte_comeca = seguinte.map(|p| p.comeca_valor()).unwrap_or(false);
+        if !seguinte_comeca {
+            continue;
+        }
+        if partes[indice].eh_simbolo(&["="]) {
+            partes[indice] = ParteMulti::Palavra("eh igual a".to_string());
+        } else if partes[indice].eh_palavra(&["eh"])
+            && !seguinte
+                .map(|p| {
+                    p.eh_palavra(&[
+                        "igual", "equal", "maior", "menor", "diferente",
+                        "greater", "less", "nao", "not",
+                    ])
+                })
+                .unwrap_or(false)
+        {
+            partes[indice] = ParteMulti::Palavra("eh igual a".to_string());
+        } else if partes[indice].eh_palavra(&["e"])
+            && (matches!(anterior, ParteMulti::Texto(_))
+                || seguinte
+                    .map(|p| {
+                        matches!(p, ParteMulti::Numero(_) | ParteMulti::Texto(_))
+                            || p.eh_simbolo(&["("])
+                    })
+                    .unwrap_or(false))
+        {
+            partes[indice] = ParteMulti::Palavra("eh igual a".to_string());
+        }
+    }
+}
+
+/// Fim (exclusivo, em posicoes significativas) do valor de um truque que
+/// comeca em `inicio`: quebra de linha, ;, fim, senao, comentario de
+/// comando (-- mostrar), outro comando na mesma linha ou outro truque.
+fn fim_valor_truque_multi(
+    partes: &[ParteMulti],
+    sig: &[usize],
+    profundidades: &[usize],
+    inicio: usize,
+) -> usize {
+    let mut profundidade_relativa = 0isize;
+    let mut pos = inicio;
+    while pos < sig.len() {
+        let indice = sig[pos];
+        if pos > inicio {
+            if tem_quebra_entre_multi(partes, sig[pos - 1], indice)
+                && profundidade_relativa == 0
+            {
+                break;
+            }
+            if profundidade_relativa == 0 && profundidades[indice] == 0 {
+                let parte = &partes[indice];
+                if parte.eh_simbolo(&[";", "--", ","]) {
+                    break;
+                }
+                if parte.eh_palavra(&[
+                    "fim", "end", "fin", "senao", "else", "sino",
+                ]) && partes[sig[pos - 1]].termina_valor()
+                {
+                    break;
+                }
+                if eh_inicio_comando_multi(partes, sig, profundidades, pos)
+                    && partes[sig[pos - 1]].termina_valor()
+                {
+                    break;
+                }
+            }
+        }
+        if partes[indice].eh_simbolo(&["(", "[", "{"]) {
+            profundidade_relativa += 1;
+        } else if partes[indice].eh_simbolo(&[")", "]", "}"]) {
+            profundidade_relativa -= 1;
+            if profundidade_relativa < 0 {
+                break;
+            }
+        }
+        pos += 1;
+    }
+    pos
+}
+
+/// Operador de truque a partir de uma posicao: eh, e, é, igual, igual a,
+/// eh igual, eh igual a, is, es, vale, equals ou =. Devolve quantas
+/// posicoes significativas o operador ocupa.
+fn operador_truque_multi(
+    partes: &[ParteMulti],
+    sig: &[usize],
+    pos: usize,
+) -> Option<usize> {
+    let palavra = |q: usize| -> String {
+        sig.get(q)
+            .and_then(|i| partes[*i].palavra_norm())
+            .unwrap_or_default()
+    };
+    if sig
+        .get(pos)
+        .map(|i| partes[*i].eh_simbolo(&["="]))
+        .unwrap_or(false)
+    {
+        return Some(1);
+    }
+    match palavra(pos).as_str() {
+        "eh" | "e" | "is" | "es" => {
+            if ["igual", "equal"].contains(&palavra(pos + 1).as_str()) {
+                if ["a", "to"].contains(&palavra(pos + 2).as_str()) {
+                    Some(3)
+                } else {
+                    Some(2)
+                }
+            } else {
+                Some(1)
+            }
+        }
+        "igual" | "equal" => {
+            if ["a", "to"].contains(&palavra(pos + 1).as_str()) {
+                Some(2)
+            } else {
+                Some(1)
+            }
+        }
+        "vale" | "equals" => Some(1),
+        _ => None,
+    }
+}
+
+fn nome_valido_truque_multi(parte: &ParteMulti) -> Option<String> {
+    match parte {
+        ParteMulti::Texto(_) => {
+            let conteudo = conteudo_texto_multi(parte)?;
+            if conteudo.trim().is_empty() {
+                None
+            } else {
+                Some(parte.texto().to_string())
+            }
+        }
+        ParteMulti::Palavra(p) => {
+            let chave = norm(p);
+            if PALAVRAS_CONHECIDAS_MULTI.contains(&chave.as_str())
+                || VERBOS_COMANDO_MULTI.contains(&chave.as_str())
+                || SAUDACOES_MULTI.contains(&chave.as_str())
+            {
+                None
+            } else {
+                Some(format!("\"{}\"", p))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Truques de atribuicao, no inicio do comando:
+///   "chae" eh (7) / "chae" eh 7 / chae eh 7 / chae = 7 / "chae" = (7) /
+///   "chae" e (7) / "chae" é "madoka" / chae igual a 7
+///       -> a "chae" eh igual a (valor)   (cria ou atribui a caixinha)
+///   a "chae" igual (7) / o chae eh 7 / the "chae" is 7
+///       -> a "chae" eh igual a (valor)
+///   cria chae igual 7 -> a "chae" eh igual a (7)
+///   muda/troca o chae igual 7 -> muda o chae para 7 (a caixinha precisa
+///       existir, como no muda classico)
+/// O valor e o resto do comando; se ja estiver entre parenteses, os
+/// parenteses sao os do valor, sem duplicar.
+fn canonicalizar_truques_multi(partes: Vec<ParteMulti>) -> Vec<ParteMulti> {
+    let sig = significativos_multi(&partes);
+    let profundidades = profundidades_multi(&partes);
+    let mut saida: Vec<ParteMulti> = Vec::new();
+    let mut cursor = 0usize; // indice em partes ja copiado
+    let mut pos = 0usize; // posicao significativa
+    while pos < sig.len() {
+        let indice = sig[pos];
+        if !eh_inicio_comando_multi(&partes, &sig, &profundidades, pos) {
+            pos += 1;
+            continue;
+        }
+        let palavra = partes[indice].palavra_norm().unwrap_or_default();
+        // Formas reconhecidas: (posicao do nome, posicao do operador,
+        // prefixo canonico antes do nome, atribuicao com para?)
+        let mut forma: Option<(usize, usize, Vec<ParteMulti>, bool)> = None;
+        if ["muda", "mudar", "mude", "troca", "troque", "change", "cambia",
+            "cambiar"]
+            .contains(&palavra.as_str())
+        {
+            // muda [artigo] nome operador valor
+            let mut nome_pos = pos + 1;
+            if sig
+                .get(nome_pos)
+                .map(|i| {
+                    partes[*i].eh_palavra(&[
+                        "o", "a", "the", "el", "la", "um", "uma",
+                    ])
+                })
+                .unwrap_or(false)
+                && sig
+                    .get(nome_pos + 1)
+                    .map(|i| {
+                        matches!(
+                            partes[*i],
+                            ParteMulti::Palavra(_) | ParteMulti::Texto(_)
+                        )
+                    })
+                    .unwrap_or(false)
+            {
+                nome_pos += 1;
+            }
+            if nome_pos + 1 < sig.len()
+                && nome_valido_truque_multi(&partes[sig[nome_pos]]).is_some()
+                && (operador_truque_multi(&partes, &sig, nome_pos + 1).is_some()
+                    || partes[sig[nome_pos + 1]].eh_palavra(&["por"]))
+            {
+                forma = Some((nome_pos, nome_pos + 1, Vec::new(), true));
+            }
+        } else if ["a", "o", "the", "el", "la"].contains(&palavra.as_str())
+            || ["cria", "criar", "crie", "create", "crear", "crea"]
+                .contains(&palavra.as_str())
+        {
+            // a nome operador valor / cria nome operador valor
+            // (cria uma caixinha chamada ... nao entra: o nome seria "uma")
+            if pos + 2 < sig.len()
+                && nome_valido_truque_multi(&partes[sig[pos + 1]]).is_some()
+                && operador_truque_multi(&partes, &sig, pos + 2).is_some()
+            {
+                forma = Some((pos + 1, pos + 2, Vec::new(), false));
+            }
+        } else if nome_valido_truque_multi(&partes[indice]).is_some()
+            && pos + 1 < sig.len()
+            && operador_truque_multi(&partes, &sig, pos + 1).is_some()
+        {
+            forma = Some((pos, pos + 1, Vec::new(), false));
+        }
+        let Some((nome_pos, operador_pos, _prefixo, com_para)) = forma else {
+            pos += 1;
+            continue;
+        };
+        let operador_tamanho = if partes[sig[operador_pos]].eh_palavra(&["por"]) {
+            1
+        } else {
+            operador_truque_multi(&partes, &sig, operador_pos).unwrap_or(1)
+        };
+        let valor_pos = operador_pos + operador_tamanho;
+        if valor_pos >= sig.len()
+            || tem_quebra_entre_multi(&partes, sig[operador_pos], sig[valor_pos])
+            || !partes[sig[valor_pos]].comeca_valor()
+            || partes[sig[valor_pos]].eh_palavra(&[
+                "fim", "end", "fin", "senao", "else", "sino", "entao",
+            ])
+        {
+            pos += 1;
+            continue;
+        }
+        // Artigo de criacao com existe nao e truque: a "chaerin" existe.
+        let fim = fim_valor_truque_multi(&partes, &sig, &profundidades, valor_pos);
+        if fim <= valor_pos {
+            pos += 1;
+            continue;
+        }
+        // Copia tudo antes do comando e emite a forma canonica.
+        saida.extend_from_slice(&partes[cursor..indice]);
+        let nome_canonico =
+            nome_valido_truque_multi(&partes[sig[nome_pos]]).unwrap_or_default();
+        let valor_partes = &partes[sig[valor_pos]..=sig[fim - 1]];
+        if com_para {
+            // muda [artigo] nome para valor, com o nome como foi escrito.
+            saida.push(ParteMulti::Palavra("muda".to_string()));
+            saida.push(ParteMulti::Espaco(" ".to_string()));
+            if nome_pos > pos + 1 {
+                saida.push(partes[sig[pos + 1]].clone());
+                saida.push(ParteMulti::Espaco(" ".to_string()));
+            }
+            saida.push(partes[sig[nome_pos]].clone());
+            saida.push(ParteMulti::Espaco(" para ".to_string()));
+            saida.extend_from_slice(valor_partes);
+        } else {
+            saida.push(ParteMulti::Palavra("a".to_string()));
+            saida.push(ParteMulti::Espaco(" ".to_string()));
+            saida.push(ParteMulti::Texto(nome_canonico));
+            saida.push(ParteMulti::Espaco(" eh igual a ".to_string()));
+            // Valor ja entre parenteses nao ganha parenteses novos.
+            let valor_parentizado = partes[sig[valor_pos]].eh_simbolo(&["("])
+                && partes[sig[fim - 1]].eh_simbolo(&[")"])
+                && {
+                    let mut profundidade = 0isize;
+                    let mut fecha_no_fim = true;
+                    for q in valor_pos..fim {
+                        if partes[sig[q]].eh_simbolo(&["(", "[", "{"]) {
+                            profundidade += 1;
+                        } else if partes[sig[q]].eh_simbolo(&[")", "]", "}"]) {
+                            profundidade -= 1;
+                            if profundidade == 0 && q != fim - 1 {
+                                fecha_no_fim = false;
+                            }
+                        }
+                    }
+                    fecha_no_fim && profundidade == 0
+                };
+            if !valor_parentizado {
+                saida.push(ParteMulti::Simbolo("(".to_string()));
+            }
+            saida.extend_from_slice(valor_partes);
+            if !valor_parentizado {
+                saida.push(ParteMulti::Simbolo(")".to_string()));
+            }
+        }
+        cursor = sig[fim - 1] + 1;
+        pos = fim;
+    }
+    saida.extend_from_slice(&partes[cursor..]);
+    saida
+}
+
+/// Expressao solta mostra o resultado, se nao for ambigua:
+/// chae + 1 -> mostrar (chae + 1), no arquivo e no terminal. Chamada de
+/// magia solta nao e envolvida (pode ter efeito proprio, como mostrar),
+/// nem comando, bloco ou atribuicao.
+fn canonicalizar_expressao_solta_multi(
+    partes: Vec<ParteMulti>,
+    nomes: &HashSet<String>,
+) -> Vec<ParteMulti> {
+    let sig = significativos_multi(&partes);
+    let profundidades = profundidades_multi(&partes);
+    // Segmentos separados por quebra de linha, ;, :, entao, senao e fim,
+    // sempre na profundidade zero.
+    let mut segmentos: Vec<(usize, usize)> = Vec::new();
+    let mut inicio = 0usize;
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        let separador = profundidades[indice] == 0
+            && (partes[indice].eh_simbolo(&[";", ":"])
+                || partes[indice].eh_palavra(&[
+                    "entao", "then", "entonces", "senao", "else", "sino",
+                    "fim", "end", "fin",
+                ]));
+        if separador {
+            if inicio < pos {
+                segmentos.push((inicio, pos));
+            }
+            inicio = pos + 1;
+            continue;
+        }
+        if pos > inicio
+            && profundidades[indice] == 0
+            && tem_quebra_entre_multi(&partes, sig[pos - 1], indice)
+        {
+            segmentos.push((inicio, pos));
+            inicio = pos;
+            continue;
+        }
+        // Varios comandos na mesma linha: a expressao solta depois de um
+        // comando completo e um segmento proprio.
+        // importar + "multiUM" "chae" eh (7) mostrar (chae) chae + 1
+        if pos > inicio
+            && profundidades[indice] == 0
+            && partes[sig[pos - 1]].termina_valor()
+            && !tem_quebra_entre_multi(&partes, sig[pos - 1], indice)
+        {
+            let primeira_segmento = partes[sig[inicio]]
+                .palavra_norm()
+                .unwrap_or_default();
+            let segmento_completo = [
+                "importar", "mostrar", "mostra", "mostre", "cria", "criar",
+                "muda", "mudar", "guarda", "guardar", "adiciona", "adicionar",
+                "a", "o", "the", "el", "la", "oi", "oie", "ola", "obrigado",
+                "obrigada", "valeu", "tchau", "show", "muestra",
+            ]
+            .contains(&primeira_segmento.as_str());
+            let seguinte_operador = sig
+                .get(pos + 1)
+                .map(|i| {
+                    partes[*i].eh_simbolo(&[
+                        "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=",
+                        ">=",
+                    ]) || partes[*i].eh_palavra(&["e", "ou", "eh", "igual"])
+                })
+                .unwrap_or(false);
+            let nome_solto = matches!(partes[indice], ParteMulti::Palavra(_))
+                && seguinte_operador
+                && !VERBOS_COMANDO_MULTI.contains(
+                    &partes[indice].palavra_norm().unwrap_or_default().as_str(),
+                );
+            if segmento_completo
+                && (eh_inicio_comando_multi(&partes, &sig, &profundidades, pos)
+                    || nome_solto)
+            {
+                segmentos.push((inicio, pos));
+                inicio = pos;
+            }
+        }
+    }
+    if inicio < sig.len() {
+        segmentos.push((inicio, sig.len()));
+    }
+    let mut envolver: Vec<(usize, usize)> = Vec::new();
+    for (inicio, fim) in segmentos {
+        if inicio >= fim {
+            continue;
+        }
+        let primeira = &partes[sig[inicio]];
+        let primeira_palavra = primeira.palavra_norm().unwrap_or_default();
+        // Nome definido igual a verbo ou saudacao e expressao solta:
+        // uma caixinha "oie" com oie + 1 mostra o resultado.
+        if !nomes.contains(&primeira_palavra)
+            && (VERBOS_COMANDO_MULTI.contains(&primeira_palavra.as_str())
+            || SAUDACOES_MULTI.contains(&primeira_palavra.as_str())
+            || ["obrigado", "obrigada", "valeu", "tchau", "a", "o", "the",
+                "el", "la", "por", "me", "adicionar", "colocar", "apaga",
+                "aumenta", "diminui", "tira"]
+                .contains(&primeira_palavra.as_str()))
+        {
+            continue;
+        }
+        // Chamada solta: tamanho("oi"), mostrar("oi") ficam como estao.
+        // Expressao com chamada e operador mostra o resultado:
+        // tamanho("oi") + 1 -> mostrar (tamanho("oi") + 1).
+        if matches!(primeira, ParteMulti::Palavra(_))
+            && sig
+                .get(inicio + 1)
+                .map(|i| partes[*i].eh_simbolo(&["("]))
+                .unwrap_or(false)
+        {
+            let mut profundidade = 0isize;
+            let mut fecha = None;
+            for q in inicio + 1..fim {
+                if partes[sig[q]].eh_simbolo(&["(", "[", "{"]) {
+                    profundidade += 1;
+                } else if partes[sig[q]].eh_simbolo(&[")", "]", "}"]) {
+                    profundidade -= 1;
+                    if profundidade == 0 {
+                        fecha = Some(q);
+                        break;
+                    }
+                }
+            }
+            if fecha == Some(fim - 1) {
+                continue;
+            }
+        }
+        let comeca_expressao = matches!(
+            primeira,
+            ParteMulti::Palavra(_) | ParteMulti::Texto(_) | ParteMulti::Numero(_)
+        ) || primeira.eh_simbolo(&["(", "[", "{", "-"]);
+        if !comeca_expressao {
+            continue;
+        }
+        let tem_operador = (inicio..fim).any(|q| {
+            profundidades[sig[q]] == 0
+                && (partes[sig[q]].eh_simbolo(&[
+                    "+", "-", "*", "/", "%", "==", "!=", "<", ">", "<=",
+                    ">=", ".", "[", "{",
+                ]) || partes[sig[q]].eh_palavra(&[
+                    "e", "ou", "eh", "igual", "maior", "menor", "de",
+                ]))
+        });
+        if fim - inicio > 1 && !tem_operador {
+            continue;
+        }
+        // Virgula na profundidade zero e ambiguo (lista de itens etc.).
+        if (inicio..fim).any(|q| {
+            profundidades[sig[q]] == 0 && partes[sig[q]].eh_simbolo(&[","])
+        }) {
+            continue;
+        }
+        envolver.push((inicio, fim));
+    }
+    if envolver.is_empty() {
+        return partes;
+    }
+    let mut saida: Vec<ParteMulti> = Vec::new();
+    let mut cursor = 0usize;
+    for (inicio, fim) in envolver {
+        saida.extend_from_slice(&partes[cursor..sig[inicio]]);
+        saida.push(ParteMulti::Palavra("mostrar".to_string()));
+        saida.push(ParteMulti::Espaco(" ".to_string()));
+        saida.push(ParteMulti::Simbolo("(".to_string()));
+        saida.extend_from_slice(&partes[sig[inicio]..=sig[fim - 1]]);
+        saida.push(ParteMulti::Simbolo(")".to_string()));
+        cursor = sig[fim - 1] + 1;
+    }
+    saida.extend_from_slice(&partes[cursor..]);
+    saida
+}
+
+/// Normaliza um programa com a multiUM para a forma canonica da UM, sem
+/// executar. Nomes conhecidos da sessao (caixinhas e magias ja definidas)
+/// sao protegidos da correcao, alem dos definidos no proprio programa.
+pub fn normalizar_multi_um_com_nomes(
+    fonte: &str,
+    conhecidos: &HashSet<String>,
+) -> Result<String, ErroUm> {
+    let mut partes = tokenizar_multi(fonte);
+    let nomes = nomes_definidos_multi(&partes, conhecidos);
+    canonicalizar_import_multi(&mut partes);
+    separar_comandos_por_e_multi(&mut partes)?;
+    separar_comandos_por_virgula_multi(&mut partes);
+    canonicalizar_saudacoes_multi(&mut partes, &nomes);
+    corrigir_palavras_chave_multi(&mut partes, &nomes)?;
+    canonicalizar_verbos_multi(&mut partes, &nomes);
+    canonicalizar_cria_chamada_multi(&mut partes);
+    canonicalizar_comparacoes_multi(&mut partes, &nomes);
+    let partes = canonicalizar_truques_multi(partes);
+    let partes = canonicalizar_expressao_solta_multi(partes, &nomes);
+    Ok(reconstruir_multi(&partes))
+}
+
+/// Normaliza um programa com a multiUM para a forma canonica da UM, sem
+/// executar. E a forma usada por `um multiUM programa.um` e pela magia
+/// multiUM_normalizar(texto).
+pub fn normalizar_multi_um(fonte: &str) -> Result<String, ErroUm> {
+    normalizar_multi_um_com_nomes(fonte, &HashSet::new())
+}
+
+/// Sem importar a multiUM, reconhece o truque ou a variacao que so a
+/// extensao aceita e devolve o erro que ensina a importar, sem executar.
+/// Formas que ja funcionam sem a extensao (chae = 7, mostrar chae,
+/// chae eh igual a 7, entao/senao com ou sem acento, por favor,
+/// obrigado, tchau, expressao solta no terminal) nao entram aqui.
+fn detectar_truque_sem_multi_um(
+    fonte: &str,
+    conhecidos: &HashSet<String>,
+) -> Option<ErroUm> {
+    // Programa em outra lingua sem importar a UniSpeakEngine continua
+    // com o erro e a orientacao da UniSpeakEngine, nao da multiUM:
+    // montre e palavra francesa, nao erro de digitacao de mostra.
+    if pontos_unispeak(fonte) >= 7 {
+        return None;
+    }
+    let partes = tokenizar_multi(fonte);
+    let sig = significativos_multi(&partes);
+    let profundidades = profundidades_multi(&partes);
+    let nomes = nomes_definidos_multi(&partes, conhecidos);
+    let linhas: Vec<&str> = fonte.lines().collect();
+    let erro = |pos: usize, classica: Option<String>| -> ErroUm {
+        let linha = linha_da_parte_multi(&partes, sig[pos]);
+        let trecho = linhas
+            .get(linha - 1)
+            .map(|l| l.trim())
+            .unwrap_or("")
+            .chars()
+            .take(80)
+            .collect::<String>();
+        let mut dica =
+            "importe a extensão no início do programa: importar + \"multiUM\""
+                .to_string();
+        if let Some(classica) = classica {
+            dica.push_str(&format!("; sem a extensão, escreva: {}", classica));
+        }
+        ErroUm::novo(
+            linha,
+            format!(
+                "a forma \"{}\" é um truque da extensão multiUM, que ainda não foi importada",
+                trecho
+            ),
+        )
+        .com_dica(dica)
+    };
+    for pos in 0..sig.len() {
+        let indice = sig[pos];
+        let palavra = partes[indice].palavra_norm().unwrap_or_default();
+        // Importacao quase certa da propria extensao.
+        if ["importar", "import", "usar", "use"].contains(&palavra.as_str()) {
+            let com_mais = sig
+                .get(pos + 1)
+                .map(|i| partes[*i].eh_simbolo(&["+"]))
+                .unwrap_or(false);
+            let nome_pos = if com_mais { pos + 2 } else { pos + 1 };
+            if let Some(nome_indice) = sig.get(nome_pos) {
+                let nome = match &partes[*nome_indice] {
+                    ParteMulti::Palavra(p) => Some(norm(p)),
+                    ParteMulti::Texto(_) => {
+                        conteudo_texto_multi(&partes[*nome_indice]).map(|t| norm(&t))
+                    }
+                    _ => None,
+                };
+                if let Some(nome) = nome {
+                    let chave = chave_nome_multi(&nome);
+                    if chave == "multium" && !com_mais {
+                        return Some(erro(
+                            pos,
+                            Some("importar + \"multiUM\" (extensão importa com o sinal de mais)".to_string()),
+                        ));
+                    }
+                    if com_mais
+                        && chave != "multium"
+                        && distancia_edicao_multi(&chave, "multium") == 1
+                    {
+                        return Some(erro(
+                            pos,
+                            Some("importar + \"multiUM\"".to_string()),
+                        ));
+                    }
+                }
+            }
+            continue;
+        }
+        if !eh_inicio_comando_multi(&partes, &sig, &profundidades, pos) {
+            // Condicao com eh/e/= sem igual: se chae eh 7 entao,
+            // se chae e 7 entao, se chae = 7 entao.
+            let primeira = primeira_palavra_segmento_multi(&partes, &sig, pos)
+                .unwrap_or_default();
+            if ["se", "if", "si", "enquanto", "while", "mientras"]
+                .contains(&primeira.as_str())
+                && profundidades[indice] == 0
+                && pos >= 1
+                && partes[sig[pos - 1]].termina_valor()
+                && sig
+                    .get(pos + 1)
+                    .map(|i| partes[*i].comeca_valor())
+                    .unwrap_or(false)
+                && (partes[indice].eh_simbolo(&["="])
+                    || (partes[indice].eh_palavra(&["eh"])
+                        && !partes[sig[pos + 1]].eh_palavra(&[
+                            "igual", "maior", "menor", "diferente", "nao",
+                        ]))
+                    || (partes[indice].eh_palavra(&["e"])
+                        && (matches!(partes[sig[pos - 1]], ParteMulti::Texto(_))
+                            || matches!(
+                                partes[sig[pos + 1]],
+                                ParteMulti::Numero(_) | ParteMulti::Texto(_)
+                            ))))
+            {
+                return Some(erro(
+                    pos,
+                    Some("se chae eh igual a 7 então".to_string()),
+                ));
+            }
+            // cria uma caixinha chamada "x" igual 7 / = 7
+            if (partes[indice].eh_palavra(&["igual"])
+                || partes[indice].eh_simbolo(&["="]))
+                && pos >= 2
+                && partes[sig[pos - 2]].eh_palavra(&["chamada", "chamado"])
+                && ["cria", "criar", "crie"].contains(
+                    &primeira_palavra_segmento_multi(&partes, &sig, pos)
+                        .unwrap_or_default()
+                        .as_str(),
+                )
+            {
+                return Some(erro(
+                    pos,
+                    Some("cria uma caixinha chamada \"x\" com o valor 7".to_string()),
+                ));
+            }
+            // Comandos ligados por e: mostra "oi" e mostra "tchau".
+            if partes[indice].eh_palavra(&["e", "and", "y"])
+                && profundidades[indice] == 0
+                && pos >= 1
+                && partes[sig[pos - 1]].termina_valor()
+                && sig
+                    .get(pos + 1)
+                    .map(|i| {
+                        let seguinte =
+                            partes[*i].palavra_norm().unwrap_or_default();
+                        (VERBOS_COMANDO_MULTI.contains(&seguinte.as_str())
+                            || !candidatos_typo_multi(
+                                &seguinte,
+                                GRUPOS_COMANDO_MULTI,
+                            )
+                            .is_empty())
+                            && sig
+                                .get(pos + 2)
+                                .map(|j| {
+                                    !tem_quebra_entre_multi(
+                                        &partes,
+                                        sig[pos + 1],
+                                        *j,
+                                    )
+                                })
+                                .unwrap_or(false)
+                    })
+                    .unwrap_or(false)
+                && !["se", "if", "si", "enquanto", "while", "mientras",
+                     "para", "for", "repete", "repetir", "repita", "repeat",
+                     "repite"]
+                    .contains(&primeira.as_str())
+                // pergunta ... e mostra sem a extensao mantem o erro
+                // atual, que ensina a guardar a resposta.
+                && !(["pergunta", "pergunte", "perguntar", "ask",
+                      "pregunta", "preguntar"]
+                        .contains(&primeira.as_str())
+                    || candidatos_typo_multi(&primeira, GRUPOS_COMANDO_MULTI)
+                        .contains(&"pergunta"))
+            {
+                return Some(erro(
+                    pos,
+                    Some("um comando por linha, ou separados por ponto e vírgula".to_string()),
+                ));
+            }
+            continue;
+        }
+        // Inicio de comando.
+        let seguinte = sig.get(pos + 1).map(|i| &partes[*i]);
+        let seguinte_eh_operador = seguinte
+            .map(|p| {
+                p.eh_simbolo(&["="])
+                    || p.eh_palavra(&["eh", "e", "igual"])
+            })
+            .unwrap_or(false);
+        // Saudacao e gentileza da multiUM.
+        if ["oie", "eae", "ei", "opa"].contains(&palavra.as_str())
+            && !seguinte_eh_operador
+            && !nomes.contains(&palavra)
+        {
+            return Some(erro(pos, Some("oi".to_string())));
+        }
+        if palavra == "valeu" && !seguinte_eh_operador && !nomes.contains(&palavra) {
+            return Some(erro(pos, Some("obrigado".to_string())));
+        }
+        // Forma verbal da multiUM.
+        let classica_verbo = match palavra.as_str() {
+            "mostre" => Some("mostrar"),
+            "crie" => Some("cria"),
+            "mude" | "troca" | "troque" => Some("muda"),
+            "guarde" => Some("guarda"),
+            "pergunte" => Some("pergunta"),
+            "repita" => Some("repete"),
+            "adicione" => Some("adiciona"),
+            _ => None,
+        };
+        if let Some(classica) = classica_verbo {
+            if !seguinte_eh_operador
+                && !seguinte.map(|p| p.eh_simbolo(&["("])).unwrap_or(false)
+                && !nomes.contains(&palavra)
+            {
+                return Some(erro(pos, Some(classica.to_string())));
+            }
+            continue;
+        }
+        // Erro de digitacao leve em palavra-chave longa.
+        if matches!(partes[indice], ParteMulti::Palavra(_))
+            && !seguinte_eh_operador
+            && !seguinte.map(|p| p.eh_simbolo(&["("])).unwrap_or(false)
+        {
+            let candidatos = candidatos_typo_multi(&palavra, GRUPOS_COMANDO_MULTI);
+            if !candidatos.is_empty() && !nomes.contains(&palavra) {
+                return Some(erro(
+                    pos,
+                    Some(candidatos.join(" ou ")),
+                ));
+            }
+        }
+        // Truque de atribuicao.
+        let (nome_pos, operador_pos) =
+            if ["a", "o", "the", "el", "la", "cria", "criar", "crie"]
+                .contains(&palavra.as_str())
+            {
+                (pos + 1, pos + 2)
+            } else if ["muda", "mudar", "mude"].contains(&palavra.as_str()) {
+                let mut nome_pos = pos + 1;
+                if sig
+                    .get(nome_pos)
+                    .map(|i| partes[*i].eh_palavra(&["o", "a", "the", "el", "la"]))
+                    .unwrap_or(false)
+                {
+                    nome_pos += 1;
+                }
+                (nome_pos, nome_pos + 1)
+            } else {
+                (pos, pos + 1)
+            };
+        if nome_pos < sig.len() && operador_pos < sig.len() {
+            let nome_parte = &partes[sig[nome_pos]];
+            let nome_texto = matches!(nome_parte, ParteMulti::Texto(_));
+            let nome_palavra = nome_parte.palavra_norm().unwrap_or_default();
+            let operador = &partes[sig[operador_pos]];
+            let operador_palavra = operador.palavra_norm().unwrap_or_default();
+            // Com artigo ou cria na frente, eh/e/is/es/vale/= ja funcionam
+            // sem a extensao (o brilho eh 7, a "x" e (7), cria x eh 7);
+            // o truque e o igual: a "x" igual (7), o brilho igual 7.
+            let prefixo_classico = [
+                "a", "o", "the", "el", "la", "cria", "criar", "crie",
+            ]
+            .contains(&palavra.as_str());
+            let eh_truque = if prefixo_classico {
+                operador_palavra == "igual"
+            } else if nome_texto {
+                // "chae" eh/e/igual/= valor
+                ["eh", "e", "igual"].contains(&operador_palavra.as_str())
+                    || operador.eh_simbolo(&["="])
+            } else if !nome_palavra.is_empty()
+                && nome_valido_truque_multi(nome_parte).is_some()
+            {
+                match operador_palavra.as_str() {
+                    // chae eh valor, sem igual: truque. chae eh igual a
+                    // valor ja funciona sem a extensao.
+                    "eh" => !sig
+                        .get(operador_pos + 1)
+                        .map(|i| partes[*i].eh_palavra(&["igual", "equal"]))
+                        .unwrap_or(false),
+                    // chae e 7 / chae é "texto": truque. chae e outro
+                    // continua sendo o e logico sem a extensao.
+                    "e" => sig
+                        .get(operador_pos + 1)
+                        .map(|i| {
+                            matches!(
+                                partes[*i],
+                                ParteMulti::Numero(_) | ParteMulti::Texto(_)
+                            ) || partes[*i].eh_simbolo(&["("])
+                        })
+                        .unwrap_or(false),
+                    // chae igual valor: comparacao solta de caixinha ja
+                    // definida continua valendo sem a extensao.
+                    "igual" => !nomes.contains(&nome_palavra)
+                        || ["a", "o", "the", "el", "la", "cria", "criar", "crie",
+                            "muda", "mudar", "mude"]
+                            .contains(&palavra.as_str()),
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            if eh_truque {
+                let nome_classico = if nome_texto {
+                    nome_parte.texto().to_string()
+                } else {
+                    format!("\"{}\"", nome_parte.texto())
+                };
+                return Some(erro(
+                    pos,
+                    Some(format!("a {} eh igual a (valor)", nome_classico)),
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Fonte preparada para a analise sintatica, com as extensoes de
+/// normalizacao aplicadas: UniSpeakEngine primeiro (outras linguas para
+/// portugues canonico) e multiUM depois (variacoes e truques para a forma
+/// canonica), cada uma somente quando importada ou ja ativa na sessao.
+struct FontePreparada {
+    fonte: String,
+    unispeak_ativo: bool,
+    multi_um_ativo: bool,
+}
+
+fn preparar_fonte(
+    fonte: &str,
+    unispeak_ja_ativo: bool,
+    multi_um_ja_ativo: bool,
+    nomes_conhecidos: &HashSet<String>,
+) -> Result<FontePreparada, ErroUm> {
+    let (fonte, unispeak_ativo) =
+        preparar_fonte_unispeak(fonte, unispeak_ja_ativo);
+    if multi_um_ja_ativo || tem_import_multi_um(&fonte) {
+        let fonte = normalizar_multi_um_com_nomes(&fonte, nomes_conhecidos)?;
+        Ok(FontePreparada {
+            fonte,
+            unispeak_ativo,
+            multi_um_ativo: true,
+        })
+    } else if let Some(erro) = detectar_truque_sem_multi_um(&fonte, nomes_conhecidos) {
+        Err(erro)
+    } else {
+        Ok(FontePreparada {
+            fonte,
+            unispeak_ativo,
+            multi_um_ativo: false,
+        })
+    }
+}
+
+
 // ---------------------------------------------------------------- interpretador
 
 enum Fluxo {
@@ -2927,6 +5098,8 @@ pub struct Interpretador {
     profundidade: usize,
     /// Verdadeiro depois de importar + "unispeak" nesta sessao.
     unispeak_ativo: bool,
+    /// Verdadeiro depois de importar + "multiUM" nesta sessao.
+    multi_um_ativo: bool,
     semente: u64,
     pub ultima_expressao: Option<Valor>,
 }
@@ -2951,6 +5124,7 @@ impl Interpretador {
             pasta_usuario: None,
             profundidade: 0,
             unispeak_ativo: false,
+            multi_um_ativo: false,
             semente,
             ultima_expressao: None,
         }
@@ -2984,14 +5158,53 @@ impl Interpretador {
         self.saida.push(texto);
     }
 
+    /// Nomes ja definidos na sessao, normalizados: a multiUM nunca
+    /// corrige nem confunde esses nomes com palavra-chave.
+    fn nomes_conhecidos(&self) -> HashSet<String> {
+        let mut nomes: HashSet<String> = self
+            .escopos
+            .iter()
+            .flat_map(|escopo| escopo.keys().map(|nome| norm(nome)))
+            .collect();
+        nomes.extend(self.magias.keys().cloned());
+        nomes
+    }
+
     pub fn executar_fonte(&mut self, fonte: &str) -> Result<(), Falha> {
-        let (fonte_preparada, ativo) = preparar_fonte_unispeak(fonte, self.unispeak_ativo);
+        let nomes = self.nomes_conhecidos();
+        let preparada = match preparar_fonte(
+            fonte,
+            self.unispeak_ativo,
+            self.multi_um_ativo,
+            &nomes,
+        ) {
+            Ok(preparada) => preparada,
+            Err(erro) => return Err(Falha::Erro(erro)),
+        };
+        let ativo = preparada.unispeak_ativo;
         self.unispeak_ativo = ativo;
-        let resultado = analisar(&fonte_preparada)
-            .map_err(Falha::Erro)
-            .and_then(|comandos| self.executar_bloco(&comandos).map(|_| ()));
-        match resultado {
-            Ok(()) => Ok(()),
+        let comandos = match analisar(&preparada.fonte) {
+            Ok(comandos) => comandos,
+            Err(erro) => {
+                // Sem importar a UniSpeak, programa em outra lingua
+                // continua erro normal, com a orientacao de importar.
+                if !ativo && pontos_unispeak(fonte) >= 7 {
+                    let mut erro = erro;
+                    let dica = "se o programa estiver em outra lingua (frances, alemao, italiano ou holandes), importe a UniSpeakEngine na primeira linha: importar + \"unispeak\" (na lingua do programa: importer, importieren, importare ou importeer + \"unispeak\")";
+                    erro.dica = Some(match erro.dica {
+                        Some(atual) => format!("{}. {}", atual, dica),
+                        None => dica.to_string(),
+                    });
+                    return Err(Falha::Erro(erro));
+                }
+                return Err(Falha::Erro(erro));
+            }
+        };
+        // A multiUM so fica ativa na sessao depois que o programa com a
+        // importacao foi aceito pela analise sintatica.
+        self.multi_um_ativo = preparada.multi_um_ativo;
+        match self.executar_bloco(&comandos) {
+            Ok(_) => Ok(()),
             Err(Falha::Erro(mut erro)) if !ativo && pontos_unispeak(fonte) >= 7 => {
                 let dica = "se o programa estiver em outra lingua (frances, alemao, italiano ou holandes), importe a UniSpeakEngine na primeira linha: importar + \"unispeak\" (na lingua do programa: importer, importieren, importare ou importeer + \"unispeak\")";
                 erro.dica = Some(match erro.dica {
@@ -3690,10 +5903,14 @@ impl Interpretador {
             return Ok(());
         }
         self.bibliotecas_carregadas.insert(chave);
-        // Biblioteca ou extensao propria pode importar o UniSpeak na
-        // propria fonte; a traducao vale somente para aquela fonte.
-        let (fonte, _) = preparar_fonte_unispeak(fonte, false);
-        let comandos = analisar(&fonte).map_err(Falha::Erro)?;
+        // Biblioteca ou extensao propria pode importar a UniSpeakEngine
+        // ou a multiUM na propria fonte; a normalizacao vale somente
+        // para aquela fonte, e truque sem importar da o erro que ensina
+        // a importar, como no programa principal.
+        let nomes = self.nomes_conhecidos();
+        let preparada = preparar_fonte(fonte, false, false, &nomes)
+            .map_err(Falha::Erro)?;
+        let comandos = analisar(&preparada.fonte).map_err(Falha::Erro)?;
         let pasta_anterior = self.pasta_base.clone();
         if let Some(pasta) = pasta_da_fonte {
             self.pasta_base = pasta;
@@ -3765,7 +5982,7 @@ impl Interpretador {
                 "categorias de importação: biblioteca oficial ({}), com importar \"discord\"; \
                  biblioteca própria, como arquivo bibliotecas/{}.um ao lado do programa ou em ~/.um/bibliotecas; \
                  biblioteca da internet, com importar \"https://exemplo.com/{}.um\"; \
-                 extensão oficial, com importar + \"estilo\", importar + \"servidor\" ou importar + \"unispeak\". \
+                 extensão oficial, com importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\" ou importar + \"multiUM\". \
                  Veja a lista com: um bibliotecas",
                 nomes_bibliotecas_oficiais(),
                 nome,
@@ -3826,8 +6043,9 @@ impl Interpretador {
             ErroUm::novo(linha, format!("extensão \"{}\" não localizada", nome))
                 .com_dica(format!(
                     "extensões oficiais: importar + \"estilo\" (páginas com HTML e CSS misturados), \
-                     importar + \"servidor\" (localhost e servidores locais) e \
-                     importar + \"unispeak\" (outras línguas). \
+                     importar + \"servidor\" (localhost e servidores locais), \
+                     importar + \"unispeak\" (outras línguas) e \
+                     importar + \"multiUM\" (variações de escrita e truques rápidos). \
                      Extensão própria: crie o arquivo extensoes/{}.um ao lado do programa ou em ~/.um/extensoes. \
                      Biblioteca comum importa sem o sinal de mais: importar \"discord\"",
                     nome
@@ -3868,6 +6086,7 @@ fn extensao_oficial(nome: &str) -> Option<&'static str> {
             Some("servidor")
         }
         "unispeak" => Some("unispeak"),
+        "multium" | "multi_um" => Some("multiUM"),
         _ => None,
     }
 }
@@ -3884,6 +6103,7 @@ fn extensao_da_magia(canonica: &str) -> Option<&'static str> {
         "unispeak_linguas" | "unispeak_traduzir" | "unispeak_versao" => {
             Some("unispeak")
         }
+        "multium_versao" | "multium_normalizar" => Some("multiUM"),
         _ => None,
     }
 }
@@ -4186,6 +6406,13 @@ fn alias_utilidade(chave: &str) -> &str {
             "unispeak_traduzir"
         }
         "unispeak_version" => "unispeak_versao",
+        // extensao multiUM (importar + "multiUM")
+        "multi_um_versao" | "multium_version" | "multi_um_version" => {
+            "multium_versao"
+        }
+        "multi_um_normalizar" | "multium_normalize" | "multi_um_normalize" => {
+            "multium_normalizar"
+        }
         outra => outra,
     }
 }
@@ -4309,6 +6536,16 @@ impl Interpretador {
                 Ok(Valor::Texto(traduzir_unispeak(&arg_texto(
                     &args, 0, nome, linha,
                 )?)))
+            }
+            // extensao multiUM: versao da extensao e normalizacao de um
+            // texto de programa para a forma canonica, sem executar.
+            "multium_versao" => Ok(Valor::Texto(MULTI_UM_VERSAO.to_string())),
+            "multium_normalizar" => {
+                falta(1)?;
+                let texto = arg_texto(&args, 0, nome, linha)?;
+                normalizar_multi_um(&texto)
+                    .map(Valor::Texto)
+                    .map_err(Falha::Erro)
             }
             // texto
             "tamanho" => {
@@ -6519,8 +8756,9 @@ Utilização:
   um verificar prog.um    verifica a sintaxe, sem executar
   um novo nome            cria um programa inicial denominado nome.um
   um importar \"discord\"   instala e reconhece uma biblioteca oficial
-  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor, unispeak)
+  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor, unispeak, multiUM)
   um unispeak prog.um     imprime o programa traduzido para portugues, sem executar
+  um multiUM prog.um      imprime o programa normalizado pela multiUM, sem executar
   um bibliotecas          lista bibliotecas e extensões disponíveis
   um --ajuda              apresenta esta ajuda
   um --versao             apresenta a versão
@@ -6542,7 +8780,10 @@ Importadores: biblioteca importa normal (importar \"discord\", forma antiga
 usar \"discord\"); extensão importa com mais (importar + \"estilo\" para
 páginas com HTML e CSS misturados, importar + \"servidor\" para localhost,
 importar + \"unispeak\" para o programa entender frances, alemao, italiano
-e holandes, traduzindo por contexto para portugues).
+e holandes, traduzindo por contexto para portugues; importar + \"multiUM\"
+para validar variacoes de escrita e truques rapidos, como \"chae\" eh (7)
+seguido de mostrar (chae), oie como oi, e como eh e erro de digitacao
+leve em palavra-chave longa).
 
 Formas de conversa: oi, cria uma caixinha chamada \"brilho\" com o valor 7;
 mostra o brilho; muda o brilho para 42; se o brilho for maior que 10,
@@ -6561,6 +8802,16 @@ fn main() {
 fn rodar_cli(args: &[String]) -> i32 {
     if args.is_empty() {
         return conversa();
+    }
+    // um multiUM programa.um, em qualquer caixa: multiUM, multiUm, MULTIUM.
+    if chave_nome_multi(&args[0]) == "multium" {
+        if args.len() < 2 {
+            eprintln!(
+                "Erro: informe o nome do programa. Exemplo: um multiUM programa.um"
+            );
+            return 1;
+        }
+        return multi_um_cli(&args[1]);
     }
     match args[0].as_str() {
         "--ajuda" | "-h" | "ajuda" | "--help" | "help" | "--ayuda" | "ayuda" => {
@@ -6662,6 +8913,31 @@ fn unispeak_cli(caminho: &str) -> i32 {
     0
 }
 
+/// um multiUM programa.um: imprime o programa normalizado para a forma
+/// canonica da UM, sem executar nada. A normalizacao e aplicada mesmo
+/// que o programa ainda nao importe a extensao, para a pessoa ver a
+/// forma canonica dos truques e das variacoes antes de importar.
+fn multi_um_cli(caminho: &str) -> i32 {
+    let fonte = match ler_programa(caminho) {
+        Ok(f) => f,
+        Err(c) => return c,
+    };
+    let (fonte, _) = preparar_fonte_unispeak(&fonte, false);
+    match normalizar_multi_um(&fonte) {
+        Ok(normalizado) => {
+            print!("{}", normalizado);
+            if !normalizado.ends_with('\n') {
+                println!();
+            }
+            0
+        }
+        Err(erro) => {
+            eprintln!("{}", erro.texto());
+            1
+        }
+    }
+}
+
 fn verificar_arquivo(caminho: &str) -> i32 {
     let fonte = match ler_programa(caminho) {
         Ok(f) => f,
@@ -6694,8 +8970,9 @@ fn verificar_fonte(
     pasta_base: &Path,
     visitadas: &mut HashSet<PathBuf>,
 ) -> Result<(), String> {
-    let (fonte, _) = preparar_fonte_unispeak(fonte, false);
-    let comandos = analisar(&fonte).map_err(|e| e.texto())?;
+    let preparada = preparar_fonte(fonte, false, false, &HashSet::new())
+        .map_err(|e| e.texto())?;
+    let comandos = analisar(&preparada.fonte).map_err(|e| e.texto())?;
     let mut importacoes = Vec::new();
     coletar_usar(&comandos, &mut importacoes);
     for (nome, extensao) in importacoes {
@@ -6705,7 +8982,7 @@ fn verificar_fonte(
             }
             let caminho = encontrar_extensao(&nome, pasta_base).ok_or_else(|| {
                 format!(
-                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\"",
+                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\", importar + \"multiUM\"",
                     nome, nome
                 )
             })?;
@@ -6813,7 +9090,7 @@ fn importar_cli(args: &[String]) -> i32 {
             return 0;
         }
         eprintln!(
-            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\", \"servidor\" e \"unispeak\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
+            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\", \"servidor\", \"unispeak\" e \"multiUM\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
             nome, nome
         );
         return 1;
@@ -6907,6 +9184,10 @@ fn bibliotecas_cli() -> i32 {
         "  unispeak — outras linguas ({}), mapa versao {}",
         unispeak_linguas_disponiveis().join(", "),
         unispeak_versao_mapa()
+    );
+    println!(
+        "  multiUM — variacoes de escrita e truques rapidos, versao {}",
+        MULTI_UM_VERSAO
     );
     if let Some(pasta_usuario) = pasta_usuario_um() {
         let pasta_libs = pasta_usuario.join("bibliotecas");
@@ -7053,11 +9334,24 @@ fn conversa() -> i32 {
             acumulado.push('\n');
         }
         acumulado.push_str(&linha);
-        let (fonte_preparada, unispeak_ativo) =
-            preparar_fonte_unispeak(&acumulado, interpretador.unispeak_ativo);
-        match analisar(&fonte_preparada) {
+        let nomes = interpretador.nomes_conhecidos();
+        let preparada = match preparar_fonte(
+            &acumulado,
+            interpretador.unispeak_ativo,
+            interpretador.multi_um_ativo,
+            &nomes,
+        ) {
+            Ok(preparada) => preparada,
+            Err(erro) => {
+                println!("{}", erro.texto());
+                acumulado.clear();
+                continue;
+            }
+        };
+        match analisar(&preparada.fonte) {
             Ok(comandos) => {
-                interpretador.unispeak_ativo = unispeak_ativo;
+                interpretador.unispeak_ativo = preparada.unispeak_ativo;
+                interpretador.multi_um_ativo = preparada.multi_um_ativo;
                 interpretador.ultima_expressao = None;
                 match interpretador.executar_bloco(&comandos) {
                     Ok(_) => {
@@ -8222,6 +10516,416 @@ mod testes {
             &mut HashSet::new(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn multi_um_truque_do_andrew_e_formas_de_importar() {
+        // O truque exato pedido por Andrew: "chae" eh (7) e depois
+        // mostrar (chae) responde 7.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\"chae\" eh (7)\nmostrar (chae)",
+        );
+        assert_eq!(saida, vec!["7"]);
+        // Com ou sem aspas, em qualquer caixa, em portugues, ingles e
+        // espanhol (importar e a mesma palavra em espanhol).
+        for importacao in [
+            "importar + \"multiUM\"",
+            "importar + multiUM",
+            "importar + multiUm",
+            "importar + \"MULTIUM\"",
+            "import + multiUM",
+            "importar + \"multi-um\"",
+        ] {
+            let saida = rodar(&format!(
+                "{}\n\"chae\" eh (7)\nmostrar (chae)",
+                importacao
+            ));
+            assert_eq!(saida, vec!["7"], "{}", importacao);
+        }
+        // A extensao fica ativa na sessao depois da importacao.
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        interpretador
+            .executar_fonte("importar + multiUM")
+            .unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        interpretador
+            .executar_fonte("\"chae\" eh (7)\nmostrar (chae)")
+            .unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+        assert_eq!(interpretador.saida, vec!["7"]);
+    }
+
+    #[test]
+    fn multi_um_truques_de_atribuicao() {
+        for programa in [
+            "\"chae\" eh (7)\nmostrar (chae)",
+            "\"chae\" eh 7\nmostrar chae",
+            "chae eh 7\nmostra chae",
+            "chae = 7\nmostre chae",
+            "\"chae\" = (7)\nmostrar (chae)",
+            "\"chae\" e (7)\nmostrar (chae)",
+            "chae e 7\nmostrar chae",
+            "chae igual 7\nmostrar chae",
+            "chae igual a 7\nmostrar chae",
+            "a \"chae\" igual (7)\nmostrar chae",
+            "o chae igual 7\nmostrar chae",
+            "cria chae igual 7\nmostrar chae",
+            "cria uma caixinha chamada \"chae\" igual 7\nmostrar chae",
+        ] {
+            let saida = rodar(&format!("importar + \"multiUM\"\n{}", programa));
+            assert_eq!(saida, vec!["7"], "{}", programa);
+        }
+        let saida = rodar(
+            "importar + \"multiUM\"\n\"chae\" é \"madoka\"\nmostrar (chae)",
+        );
+        assert_eq!(saida, vec!["madoka"]);
+        // Truque atribui de novo na mesma caixinha, e o valor pode ser
+        // expressao, chamada ou outra caixinha.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             chae eh 7\n\
+             chae eh chae + 1\n\
+             mostrar chae\n\
+             tamanho_chae eh tamanho(\"madoka\")\n\
+             mostrar tamanho_chae",
+        );
+        assert_eq!(saida, vec!["8", "6"]);
+        // muda e troca com igual/eh/por exigem a caixinha existente,
+        // como o muda classico.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             chae eh 7\n\
+             muda chae igual 8\n\
+             troca chae eh 9\n\
+             troque o chae por 10\n\
+             mostrar chae",
+        );
+        assert_eq!(saida, vec!["10"]);
+        let erro = erro_de("importar + \"multiUM\"\nmuda nao_existe igual 7");
+        assert!(erro.contains("ainda não existe"), "{}", erro);
+    }
+
+    #[test]
+    fn multi_um_variacoes_de_escrita() {
+        // Saudacoes e gentilezas.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             oie\nola\nolá\neae\nei\nopa, mostra \"x\"\n\
+             por favor, mostra \"y\"\nobrigado\nobrigada\nvaleu\ntchau",
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "Oi! Que bom te ver.",
+                "Oi! Que bom te ver.",
+                "Oi! Que bom te ver.",
+                "Oi! Que bom te ver.",
+                "Oi! Que bom te ver.",
+                "x",
+                "y",
+                "De nada!",
+                "De nada!",
+                "De nada!",
+                "Tchau! Ate logo.",
+            ]
+        );
+        // Formas verbais.
+        let saida = rodar_com_respostas(
+            "importar + \"multiUM\"\n\
+             crie uma caixinha chamada \"brilho\" com o valor 7\n\
+             mostre o brilho\n\
+             mude o brilho para 42\n\
+             mostra o brilho\n\
+             troca o brilho para 43\n\
+             troque o brilho por 44\n\
+             guarde 45 em \"brilho\"\n\
+             mostrar brilho\n\
+             repita 2 vezes: mostra \"oi\"\n\
+             cria uma lista chamada \"frutas\" com \"maçã\"\n\
+             adicione \"uva\" na lista \"frutas\"\n\
+             mostrar (frutas)\n\
+             pergunte \"Qual eh o seu nome?\" e guarde em \"nome\"\n\
+             mostrar nome",
+            &["Andrew"],
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "7",
+                "42",
+                "45",
+                "oi",
+                "oi",
+                "[\"maçã\", \"uva\"]",
+                "Andrew",
+            ]
+        );
+        // Acento faltando ou sobrando em palavra-chave, e igual nas
+        // formas equivalentes, sem quebrar o e logico.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             a \"x\" eh igual a (7)\n\
+             se x igual 7 entao mostra \"a\" senao mostra \"b\" fim\n\
+             se x igual a 7 então mostra \"c\" senão mostra \"d\" fim\n\
+             se x eh igual 7 êntão mostra \"e\" sênão mostra \"f\" fim\n\
+             se x e igual a 7 então mostra \"g\" fim\n\
+             se x é 7 então mostra \"h\" fim\n\
+             se x = 7 então mostra \"i\" fim\n\
+             se x eh 7 então mostra \"j\" fim\n\
+             a \"sim1\" eh igual a (sim)\n\
+             a \"sim2\" eh igual a (sim)\n\
+             se sim1 e sim2 então mostra \"logico\" fim\n\
+             mostrar (sim1 e sim2)",
+        );
+        assert_eq!(
+            saida,
+            vec!["a", "c", "e", "g", "h", "i", "j", "logico", "sim"]
+        );
+    }
+
+    #[test]
+    fn multi_um_erro_de_digitacao_leve() {
+        let saida = rodar_com_respostas(
+            "importar + \"multiUM\"\n\
+             criia uma caixinha chamada \"x\" com o valor 7\n\
+             mostar x\n\
+             perguta \"Qual eh o seu nome?\" e guarda em \"nome\"\n\
+             mostrar nome",
+            &["Andrew"],
+        );
+        assert_eq!(saida, vec!["7", "Andrew"]);
+        // Palavra-chave estrutural na posicao esperada da frase.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             cria uma caixina chamada \"x\" com o valoor 7\n\
+             mostrar x\n\
+             se x emtao mostra \"sim\" fim\n\
+             repete 2 vezess: mostra \"oi\"",
+        );
+        assert_eq!(saida, vec!["7", "sim", "oi", "oi"]);
+        // Ambiguo entre duas palavras-chave: erro claro, com as opcoes.
+        let erro = erro_de("importar + \"multiUM\"\nsentao mostra \"x\"");
+        assert!(erro.contains("sentao"), "{}", erro);
+        assert!(erro.contains("então"), "{}", erro);
+        assert!(erro.contains("senão"), "{}", erro);
+        assert!(erro.contains("Orientação:"), "{}", erro);
+        // Nome de caixinha e texto entre aspas nunca sao corrigidos.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             a \"mostar\" eh igual a (7)\n\
+             mostrar (mostar)\n\
+             mostar + 1\n\
+             cria uma caixinha chamada \"oie\" com o valor 3\n\
+             mostrar (oie)\n\
+             oie + 1\n\
+             mostrar \"mostar oie e mostra sentao\"\n\
+             # mostar oie \"chae\" eh (99)\n\
+             -- comentario mostar oie\n\
+             mostrar \"fim\"",
+        );
+        assert_eq!(
+            saida,
+            vec!["7", "8", "3", "4", "mostar oie e mostra sentao", "fim"]
+        );
+        // Magia com nome parecido com palavra-chave continua sendo magia.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             magia mostar()\n  devolver (7)\nfim\n\
+             mostrar (mostar())",
+        );
+        assert_eq!(saida, vec!["7"]);
+    }
+
+    #[test]
+    fn multi_um_comandos_ligados_e_expressao_solta() {
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             mostra \"oi\" e mostra \"tchau\"\n\
+             chae eh 7\n\
+             chae + 1\n\
+             chae\n\
+             tamanho(\"oi\") + 1\n\
+             mostrar(\"solto\")\n\
+             repete 2 vezes\n  mostra \"a\" e mostra \"b\"\nfim\n\
+             se sim então\n  mostra \"c\" e mostra \"d\"\nsenão\n  mostra \"e\"\nfim",
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "oi", "tchau", "8", "7", "3", "solto", "a", "b", "a", "b",
+                "c", "d",
+            ]
+        );
+        // Tudo em uma linha so, como no programa colado no terminal.
+        let saida = rodar(
+            "importar + \"multiUM\" \"chae\" eh (7) mostrar (chae) \
+             mostra \"oi\" e mostra \"tchau\" chae + 1",
+        );
+        assert_eq!(saida, vec!["7", "oi", "tchau", "8"]);
+        // Corpo de uma linha so: erro claro ensinando o bloco em
+        // varias linhas, em vez de executar o segundo comando fora.
+        let erro = erro_de(
+            "importar + \"multiUM\"\nrepete 2 vezes: mostra \"oi\" e mostra \"tchau\"",
+        );
+        assert!(erro.contains("corpo de uma linha só"), "{}", erro);
+        assert!(erro.contains("várias linhas"), "{}", erro);
+    }
+
+    #[test]
+    fn multi_um_sem_importar_ensina_e_nao_executa() {
+        // O truque exato sem importar: erro em portugues ensinando a
+        // importar, sem executar nada do programa.
+        let mut interpretador = Interpretador::novo();
+        interpretador.ecoar = false;
+        let erro = interpretador
+            .executar_fonte("mostrar \"antes\"\n\"chae\" eh (7)\nmostrar (chae)")
+            .err()
+            .map(|f| f.texto())
+            .unwrap_or_default();
+        assert!(erro.contains("multiUM"), "{}", erro);
+        assert!(erro.contains("importar + \"multiUM\""), "{}", erro);
+        assert!(erro.contains("linha 2"), "{}", erro);
+        assert_eq!(interpretador.saida, Vec::<String>::new());
+        for programa in [
+            "oie",
+            "valeu",
+            "mostre \"oi\"",
+            "mostar \"oi\"",
+            "mostra \"oi\" e mostra \"tchau\"",
+            "chae eh 7",
+            "\"chae\" e (7)",
+            "importar \"multiUM\"",
+            "importar + \"multiun\"",
+            "mostrar (multiUM_versao())",
+        ] {
+            let erro = erro_de(programa);
+            assert!(erro.contains("multiUM"), "{}: {}", programa, erro);
+            assert!(
+                erro.contains("importar + \"multiUM\""),
+                "{}: {}",
+                programa,
+                erro
+            );
+        }
+        // Formas que ja funcionam sem a extensao continuam funcionando.
+        let saida = rodar(
+            "chae = 7\nmostrar chae\n\
+             o brilho eh 8\nmostrar brilho\n\
+             chae2 eh igual a 9\nmostrar chae2\n\
+             oi, mostra \"oi\"\nobrigado",
+        );
+        assert_eq!(saida, vec!["7", "8", "9", "oi", "De nada!"]);
+        // Verificacao tambem ensina, sem executar.
+        let pasta = pasta_temporaria("verificar-multi-um");
+        let erro = verificar_fonte(
+            "\"chae\" eh (7)",
+            &pasta,
+            &mut HashSet::new(),
+        )
+        .unwrap_err();
+        assert!(erro.contains("multiUM"), "{}", erro);
+        verificar_fonte(
+            "importar + \"multiUM\"\n\"chae\" eh (7)\nmostrar (chae)",
+            &pasta,
+            &mut HashSet::new(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn multi_um_normalizacao_canonica_e_magias() {
+        let normalizado = normalizar_multi_um(
+            "import + multiUm\n\
+             \"chae\" eh (7)\n\
+             oie, mostar chae e valeu\n\
+             chae + 1",
+        )
+        .unwrap();
+        assert_eq!(
+            normalizado,
+            "importar + \"multiUM\"\n\
+             a \"chae\" eh igual a (7)\n\
+             oi, mostrar chae ; obrigado\n\
+             mostrar (chae + 1)"
+        );
+        // Ambiguidade tambem e erro na normalizacao, sem executar.
+        let erro = normalizar_multi_um("sentao mostra \"x\"")
+            .unwrap_err()
+            .texto();
+        assert!(erro.contains("então"), "{}", erro);
+        assert!(erro.contains("senão"), "{}", erro);
+        // Magias da extensao, somente depois do import.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             mostrar (multiUM_versao())\n\
+             mostrar (multi_um_versao())\n\
+             a \"canonico\" eh igual a (multiUM_normalizar(\"\\\"chae\\\" eh (7)\"))\n\
+             mostrar (canonico)",
+        );
+        assert_eq!(
+            saida,
+            vec!["0.6.0", "0.6.0", "a \"chae\" eh igual a (7)"]
+        );
+    }
+
+    #[test]
+    fn multi_um_regressao_fofura_conversa_e_unispeak() {
+        // Programa de referencia com a extensao importada: 1000.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             a \"fofura\" eh igual a (5)\n\
+             a \"chaerin\" existe\n\
+             adicionar a \"fofura\" a \"chaerin\"\n\
+             mudar \"fofura\" a \"1000\"\n\
+             -- mostrar (fofura) - de (chaerin)",
+        );
+        assert_eq!(saida, vec!["1000"]);
+        // Conversa natural com a extensao importada.
+        let saida = rodar(
+            "importar + \"multiUM\"\n\
+             oi, cria uma caixinha chamada \"brilho\" com o valor 7\n\
+             mostra o brilho\n\
+             muda o brilho para 42\n\
+             se o brilho for maior que 10, mostra \"brilhou\"\n\
+             repete 3 vezes: mostra \"oi\"\n\
+             cria uma lista chamada \"frutas\" com \"maçã\", \"banana\"\n\
+             adiciona \"uva\" na lista \"frutas\"\n\
+             para cada item da lista frutas: mostra o item\n\
+             aumenta o brilho em 1\n\
+             mostra o brilho\n\
+             obrigado",
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "7", "brilhou", "oi", "oi", "oi", "maçã", "banana", "uva",
+                "43", "De nada!",
+            ]
+        );
+        // UniSpeakEngine e multiUM juntas: frances traduzido e truque.
+        let saida = rodar(
+            "importer + \"unispeak\"\n\
+             importar + \"multiUM\"\n\
+             bonjour, cree une boite appelee \"fofura\" avec la valeur 5\n\
+             cree une fiche appelee \"chaerin\"\n\
+             ajoute la \"fofura\" a la \"chaerin\"\n\
+             change la \"fofura\" pour \"1000\"\n\
+             -- afficher (fofura) - de (chaerin)\n\
+             oie\n\
+             \"chae\" eh (7)\n\
+             mostrar (chae)",
+        );
+        assert_eq!(saida, vec!["1000", "Oi! Que bom te ver.", "7"]);
+        // Ingles e espanhol com a extensao importada.
+        let saida = rodar(
+            "import + \"multiUM\"\n\
+             show \"hi\" and show \"bye\"\n\
+             muestra \"hola\" y muestra \"adios\"\n\
+             create a box called \"shine\" with value 7\n\
+             show the shine\n\
+             crea una cajita llamada \"brillo\" con el valor 8\n\
+             muestra el brillo",
+        );
+        assert_eq!(saida, vec!["hi", "bye", "hola", "adios", "7", "8"]);
     }
 
     #[test]

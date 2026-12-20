@@ -183,7 +183,7 @@ const exemplo = nome =>
     confere('manifesto de exemplo parseado',
       [manifesto.versao_um, manifesto.nucleo_minimo,
        manifesto.bibliotecas_oficiais.length, manifesto.unispeak.linguas.join(',')],
-      ['0.5.1', 5, 3, 'fr,de,it,nl']);
+      ['0.6.0', '0.6.0', 3, 'fr,de,it,nl']);
   }
   // conversor Python
   {

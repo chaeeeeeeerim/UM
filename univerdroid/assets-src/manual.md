@@ -7,7 +7,13 @@ espanhol** (seção 15) — o português é o idioma principal e os demais são
 formas alternativas das mesmas palavras. A partir da versão 0.5.0, a UM
 também entende **frases de conversa natural** (seção 17) e, com a
 extensão UniSpeakEngine, **francês, alemão, italiano e holandês**
-(seção 18).
+(seção 18). A partir da versão 0.6.0, com a extensão **multiUM**
+(seção 19), a UM também valida variações de escrita e aceita truques
+rápidos, como `"chae" eh (7)` seguido de `mostrar (chae)`, que produz
+`7`. A partir da versão 0.6.0, com a extensão **multiUM**
+(seção 19), a UM também valida variações de escrita e aceita truques
+rápidos, como `"chae" eh (7)` seguido de `mostrar (chae)`, que produz
+`7`.
 
 A proposta da UM é oferecer **uma conversa com o programa**: escrevem-se
 frases simples, executadas linha por linha, de cima para baixo.
@@ -549,7 +555,8 @@ A UM importa em duas categorias:
   extensões oficiais são nativas do núcleo e suas magias só ficam
   disponíveis depois desse import; chamar uma magia de extensão sem
   importar produz erro com a orientação exata de importação. As
-  extensões oficiais são `estilo`, `servidor` e `unispeak` (seção 18).
+  extensões oficiais são `estilo`, `servidor`, `unispeak` (seção 18)
+  e `multiUM` (seção 19).
 
 Importar a mesma biblioteca ou extensão duas vezes não a recarrega. O
 comando `um bibliotecas` lista as bibliotecas e extensões disponíveis, e
@@ -766,9 +773,10 @@ importar + "minha-extensao"
 
 O instalador cria a pasta de extensões da instalação e copia
 `extensoes/*.um` quando existirem no repositório; as extensões oficiais
-`estilo`, `servidor` e `unispeak` são nativas do executável e não
-requerem arquivo. A terceira extensão oficial, a UniSpeakEngine
-(`importar + "unispeak"`), está descrita na seção 18.
+`estilo`, `servidor`, `unispeak` e `multiUM` são nativas do executável
+e não requerem arquivo. A terceira extensão oficial, a UniSpeakEngine
+(`importar + "unispeak"`), está descrita na seção 18, e a quarta, a
+multiUM (`importar + "multiUM"`), na seção 19.
 
 ---
 
@@ -785,6 +793,10 @@ requerem arquivo. A terceira extensão oficial, a UniSpeakEngine
 | `um importar + "estilo"` | confirma que a extensão oficial está disponível |
 | `um importar + "unispeak"` | confirma que a UniSpeakEngine está disponível |
 | `um unispeak programa.um` | imprime o programa traduzido para o português canônico, sem executar |
+| `um importar + "multiUM"` | confirma que a multiUM está disponível |
+| `um multiUM programa.um` | imprime o programa normalizado pela multiUM para a forma canônica, sem executar |
+| `um importar + "multiUM"` | confirma que a multiUM está disponível |
+| `um multiUM programa.um` | imprime o programa normalizado pela multiUM para a forma canônica, sem executar |
 | `um bibliotecas` | lista bibliotecas oficiais e instaladas e extensões oficiais |
 | `um --ajuda` | apresenta a ajuda |
 | `um --versao` | apresenta a versão |
@@ -888,6 +900,10 @@ Um exemplo executável está disponível: `um rodar exemplos/multilingue.um`.
 | `aumenta o brilho em 1` / `diminui o brilho em 1` | `increase the shine by 1` / `decrease the shine by 1` | `aumenta el brillo en 1` / `disminuye el brillo en 1` |
 | `apaga a caixinha "brilho"` | `delete the box "shine"` | `borra la cajita "brillo"` |
 | `obrigado` / `tchau` | `thanks` / `bye` | `gracias` / `adios` |
+| `importar + "multiUM"` (ou `importar + multiUM`) | `import + "multiUM"` (ou `import + multiUM`) | `importar + "multiUM"` (ou `importar + multiUM`) |
+| `multiUM_versao()` / `multiUM_normalizar(texto)` | `multiUM_versao()` / `multiUM_normalizar(text)` | `multiUM_versao()` / `multiUM_normalizar(texto)` |
+| `importar + "multiUM"` (ou `importar + multiUM`) | `import + "multiUM"` (ou `import + multiUM`) | `importar + "multiUM"` (ou `importar + multiUM`) |
+| `multiUM_versao()` / `multiUM_normalizar(texto)` | `multiUM_versao()` / `multiUM_normalizar(text)` | `multiUM_versao()` / `multiUM_normalizar(texto)` |
 
 As utilidades incorporadas também possuem formas alternativas: `tamanho` = `size` = `tamaño`,
 `maiusculo` = `uppercase`, `trocar` = `replace` = `reemplazar`,
@@ -944,8 +960,9 @@ comportamento é exatamente o anterior.
 7. Tokens e senhas **nunca** devem ser escritos no programa; utilize `ambiente("...")`.
 8. Biblioteca importa normal (`importar "discord"`); extensão importa com
    mais (`importar + "estilo"`, `importar + "servidor"`,
-   `importar + "unispeak"`) e suas magias só existem depois do import.
-   O servidor escuta somente no localhost por padrão.
+   `importar + "unispeak"`, `importar + "multiUM"`) e suas magias só
+   existem depois do import. O servidor escuta somente no localhost
+   por padrão.
 9. Frases de conversa (`cria uma caixinha chamada "brilho" com o valor
    7`, `mostra o brilho`, `se o brilho for maior que 10, mostra
    "brilhou"`) são formas equivalentes das formas clássicas, nos três
@@ -954,7 +971,12 @@ comportamento é exatamente o anterior.
     reconhecidas depois de `importar + "unispeak"`, com tradução por
     contexto a partir do mapa `unispeak.json`; nomes e textos entre
     aspas nunca são traduzidos (seção 18).
-11. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
+11. Variações de escrita e truques rápidos (`"chae" eh (7)`, `oie`,
+    `mostar`, `mostra "oi" e mostra "tchau"`, expressão solta) só são
+    reconhecidos depois de `importar + "multiUM"`; sem importar, o erro
+    ensina a importar, sem executar nada. Nomes e textos entre aspas
+    nunca são corrigidos (seção 19).
+12. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
  não é vergonha, é o programa conversando com você.
 
 ---
@@ -1141,7 +1163,15 @@ fruits: show the item`, `remove "grape" from the list "fruits"`,
 Os erros continuam em português, com o número da linha e orientação
 de correção com um exemplo da frase esperada. Por exemplo,
 `cria uma caixinha chamada` sem o nome informa que faltou o nome e
-apresenta a frase completa como orientação.
+apresenta a frase completa como orientação. Com a extensão multiUM
+importada (seção 19), variações dessas frases — `oie`, `mostre`,
+`crie`, `troque`, erro leve de digitação como `mostar` — também são
+validadas; sem importar, as formas de conversa desta seção continuam
+valendo exatamente como descritas. Com a extensão multiUM
+importada (seção 19), variações dessas frases — `oie`, `mostre`,
+`crie`, `troque`, erro leve de digitação como `mostar` — também são
+validadas; sem importar, as formas de conversa desta seção continuam
+valendo exatamente como descritas.
 
 ---
 
@@ -1308,6 +1338,416 @@ No terminal, `um unispeak programa.um` imprime o programa traduzido
 para o português canônico, sem executar nada, preservando linhas,
 textos, nomes entre aspas e comentários. É a forma de conferir a
 tradução e de converter um programa de outra língua para português.
+
+---
+
+## 19. multiUM: variações de escrita e truques rápidos com `importar + "multiUM"`
+
+A multiUM é a quarta extensão oficial, disponível a partir da versão
+0.6.0. Com ela importada, a UM **valida variações de escrita** — a
+pessoa escreve do seu jeito e o programa entende — e libera **truques
+rápidos** de atribuição e de apresentação. Por dentro, o programa é
+normalizado para a forma canônica da UM antes de executar, da mesma
+maneira que a UniSpeakEngine traduz outras línguas. Sem importar a
+extensão, o comportamento é exatamente o anterior, com uma única
+exceção explicada no fim desta seção: truque reconhecível sem importar
+produz erro ensinando a importar, sem executar nada.
+
+A importação aceita aspas ou não, e qualquer caixa (maiúsculas e
+minúsculas), em português, inglês e espanhol:
+
+```um
+importar + "multiUM"
+importar + multiUM
+import + multiUm
+importar + MULTIUM
+```
+
+Importar duas vezes não recarrega nem produz erro. O exemplo completo
+e executável está em `exemplos/multi-um.um`
+(`um rodar exemplos/multi-um.um`):
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+oie
+mostra "oi" e mostra "tchau"
+"nome" é "madoka"
+mostrar nome
+"brilho" e (7)
+mostar brilho
+se brilho e 7 entao mostra "brilhou" senao mostra "apagado" fim
+chae + 1
+valeu
+mostrar (multiUM_versao())
+```
+
+Respostas, nesta ordem: `7`, `Oi! Que bom te ver.`, `oi`, `tchau`,
+`madoka`, `7`, `brilhou`, `8`, `De nada!` e `0.6.0`. O mesmo programa
+produz a mesma saída no núcleo e no Univerdroid.
+
+### Validações: a UM entende a variação
+
+Com a extensão importada, as seguintes variações são validadas e
+equivalem às formas canônicas:
+
+| Variação aceita | Forma canônica |
+| --- | --- |
+| `oie`, `ola`, `olá`, `eae`, `ei`, `opa` | `oi` |
+| `por favor` antes do comando, `obrigado`, `obrigada`, `valeu`, `tchau` | gentilezas da seção 17 |
+| `e` e `é` no lugar de `eh` | `eh` |
+| `igual`, `igual a` e `eh igual a` | `eh igual a` |
+| acento faltando ou sobrando em palavra-chave (`entao`, `entãó`) | `então` |
+| `mostra` e `mostre` | `mostrar` |
+| `cria` e `crie` | criar caixinha, fichinha ou lista |
+| `muda`, `mude`, `troca` e `troque` | `mudar` |
+| `guarda` e `guarde` | guardar valor em caixinha |
+| `pergunta` e `pergunte` | `perguntar` |
+| `repete` e `repita` | `repetir` |
+| `adiciona` e `adicione` | `adicionar` |
+| erro leve de digitação em palavra-chave longa: `mostar`, `criia`, `perguta` | `mostrar`, `cria`, `pergunta` |
+
+```um
+importar + multiUM
+oie
+por favor, mostre "oi"
+obrigada
+criia uma caixinha chamada "brilho" com o valor 7
+mostar brilho
+se brilho igual 7 entao mostra "igual" fim
+tchau
+```
+
+Respostas: `Oi! Que bom te ver.`, `oi`, `De nada!`, `7`, `igual` e
+`Tchau! Ate logo.`.
+
+A correção de digitação tem limites claros, para nunca adivinhar
+errado: vale somente para palavra-chave longa (cinco letras ou mais),
+com distância de edição de uma letra, e somente em posição de
+palavra-chave. Nome de caixinha, fichinha ou magia e texto entre aspas
+**nunca** são corrigidos: uma caixinha chamada `"mostar"` continua
+sendo `mostar`, e `mostrar ("mostar")` apresenta o texto `mostar`.
+Quando a palavra escrita pode ser duas palavras-chave diferentes, a
+multiUM não adivinha: produz erro em português, com a linha e as
+opções, como em `sentao`, que pode ser `então` ou `senão`.
+
+### Truques rápidos de guardar e mostrar
+
+Guardar um valor em uma caixinha pode ser escrito de forma curta, com
+ou sem aspas no nome, com ou sem parênteses no valor:
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+chae eh 8
+mostrar chae
+chae = 9
+mostrar chae
+"chae" = (10)
+mostrar (chae)
+"chae" e (11)
+mostrar chae
+"chae" é "madoka"
+mostrar chae
+```
+
+Respostas: `7`, `8`, `9`, `10`, `11` e `madoka`. Todas essas formas
+criam ou alteram a caixinha `chae`, como
+`a "chae" eh igual a (7)` faria. Também valem `"chae" igual a 7` e
+`"nome" igual "madoka"`.
+
+Apresentar também pode ser curto: `mostrar chae`, `mostra chae` e
+`mostre chae` apresentam o valor sem parênteses, e comandos podem ser
+ligados com `e` na mesma linha:
+
+```um
+importar + "multiUM"
+mostra "oi" e mostra "tchau"
+```
+
+Respostas: `oi` e `tchau`. No núcleo, os comandos também podem ser
+ligados com `and` (inglês) e `y` (espanhol), como em
+`show "hi" and show "bye"`; no Univerdroid, essa ligação com `and` e
+`y` ainda não é separada e produz erro.
+
+Uma expressão solta em uma linha apresenta o resultado, sem precisar
+de `mostrar`:
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+chae + 1
+```
+
+Resposta: `8`.
+
+### Magias da extensão e normalização sem executar
+
+Depois do import, duas magias ficam disponíveis:
+
+| Magia | Descrição |
+| --- | --- |
+| `multiUM_versao()` | versão da extensão multiUM, `0.6.0` nesta versão da UM |
+| `multiUM_normalizar(texto)` | o programa do texto na forma canônica da UM, sem executar |
+
+```um
+importar + "multiUM"
+mostrar (multiUM_versao())
+a "canonico" eh igual a (multiUM_normalizar("\"chae\" eh (7)"))
+mostrar (canonico)
+mostrar (multiUM_normalizar("chae + 1"))
+```
+
+Respostas: `0.6.0`, `a "chae" eh igual a (7)` e `mostrar (chae + 1)`.
+As formas com sublinhado, `multi_um_versao()` e
+`multi_um_normalizar(texto)`, também são aceitas no núcleo.
+
+No terminal, `um multiUM programa.um` imprime o programa inteiro
+normalizado para a forma canônica, sem executar nada (a caixa do
+comando não importa: `um multiUm` e `um MULTIUM` também funcionam).
+É a forma de conferir o que a multiUM entendeu e de converter um
+programa de truques para a forma clássica. O comando
+`um importar + "multiUM"` confirma que a extensão está disponível, e
+`um bibliotecas` a lista entre as extensões oficiais.
+
+### Sem importar: erro que ensina, sem executar
+
+Sem a extensão importada, um truque reconhecível — como
+`"chae" eh (7)`, `chae eh 7`, `mostra "oi" e mostra "tchau"`, `oie`,
+`mostar (1)` ou `multiUM_versao()` — não executa nada, nem mesmo as
+linhas anteriores do programa. O erro, em português e com o número da
+linha, explica que a forma é um truque da multiUM e orienta a importar
+a extensão no início do programa: `importar + "multiUM"`. As formas
+que já funcionavam sem a extensão continuam funcionando sem ela, como
+`chae = 7`, `mostrar chae`, `o brilho eh 42`, `oi`, `obrigado` e as
+frases de conversa da seção 17.
+
+### Limites honestos da multiUM
+
+- Comandos ligados por `e` dentro do corpo de uma linha só de `se`,
+  `enquanto`, `repete` ou `para cada` ainda não são separados no
+  núcleo: `repete 2 vezes: mostra "oi" e mostra "tchau"` produz erro
+  orientando a escrever o bloco em várias linhas, com os comandos
+  ligados dentro dele e `fim` no fim. No Univerdroid, essa forma é
+  separada de maneira parcial e o resultado pode diferir; a forma em
+  várias linhas é a recomendada nos dois.
+- A correção de digitação vale somente com distância de uma letra, em
+  palavra-chave de cinco letras ou mais e em posição de
+  palavra-chave. Erro maior continua sendo erro normal, com linha e
+  orientação.
+- No Univerdroid, `chae e 7` e `chae igual 7` sem aspas são formas
+  ambíguas — guardar um valor ou comparar — e produzem erro em
+  português com as opções; no núcleo, são atribuição. A forma com
+  aspas, `"chae" e (7)`, e a forma `chae eh 7` funcionam nos dois.
+- Textos entre aspas, nomes entre aspas e comentários nunca são
+  alterados pela normalização, em nenhum dos dois interpretadores.
+
+---
+
+## 19. multiUM: variações de escrita e truques rápidos com `importar + "multiUM"`
+
+A multiUM é a quarta extensão oficial, disponível a partir da versão
+0.6.0. Com ela importada, a UM **valida variações de escrita** — a
+pessoa escreve do seu jeito e o programa entende — e libera **truques
+rápidos** de atribuição e de apresentação. Por dentro, o programa é
+normalizado para a forma canônica da UM antes de executar, da mesma
+maneira que a UniSpeakEngine traduz outras línguas. Sem importar a
+extensão, o comportamento é exatamente o anterior, com uma única
+exceção explicada no fim desta seção: truque reconhecível sem importar
+produz erro ensinando a importar, sem executar nada.
+
+A importação aceita aspas ou não, e qualquer caixa (maiúsculas e
+minúsculas), em português, inglês e espanhol:
+
+```um
+importar + "multiUM"
+importar + multiUM
+import + multiUm
+importar + MULTIUM
+```
+
+Importar duas vezes não recarrega nem produz erro. O exemplo completo
+e executável está em `exemplos/multi-um.um`
+(`um rodar exemplos/multi-um.um`):
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+oie
+mostra "oi" e mostra "tchau"
+"nome" é "madoka"
+mostrar nome
+"brilho" e (7)
+mostar brilho
+se brilho e 7 entao mostra "brilhou" senao mostra "apagado" fim
+chae + 1
+valeu
+mostrar (multiUM_versao())
+```
+
+Respostas, nesta ordem: `7`, `Oi! Que bom te ver.`, `oi`, `tchau`,
+`madoka`, `7`, `brilhou`, `8`, `De nada!` e `0.6.0`. O mesmo programa
+produz a mesma saída no núcleo e no Univerdroid.
+
+### Validações: a UM entende a variação
+
+Com a extensão importada, as seguintes variações são validadas e
+equivalem às formas canônicas:
+
+| Variação aceita | Forma canônica |
+| --- | --- |
+| `oie`, `ola`, `olá`, `eae`, `ei`, `opa` | `oi` |
+| `por favor` antes do comando, `obrigado`, `obrigada`, `valeu`, `tchau` | gentilezas da seção 17 |
+| `e` e `é` no lugar de `eh` | `eh` |
+| `igual`, `igual a` e `eh igual a` | `eh igual a` |
+| acento faltando ou sobrando em palavra-chave (`entao`, `entãó`) | `então` |
+| `mostra` e `mostre` | `mostrar` |
+| `cria` e `crie` | criar caixinha, fichinha ou lista |
+| `muda`, `mude`, `troca` e `troque` | `mudar` |
+| `guarda` e `guarde` | guardar valor em caixinha |
+| `pergunta` e `pergunte` | `perguntar` |
+| `repete` e `repita` | `repetir` |
+| `adiciona` e `adicione` | `adicionar` |
+| erro leve de digitação em palavra-chave longa: `mostar`, `criia`, `perguta` | `mostrar`, `cria`, `pergunta` |
+
+```um
+importar + multiUM
+oie
+por favor, mostre "oi"
+obrigada
+criia uma caixinha chamada "brilho" com o valor 7
+mostar brilho
+se brilho igual 7 entao mostra "igual" fim
+tchau
+```
+
+Respostas: `Oi! Que bom te ver.`, `oi`, `De nada!`, `7`, `igual` e
+`Tchau! Ate logo.`.
+
+A correção de digitação tem limites claros, para nunca adivinhar
+errado: vale somente para palavra-chave longa (cinco letras ou mais),
+com distância de edição de uma letra, e somente em posição de
+palavra-chave. Nome de caixinha, fichinha ou magia e texto entre aspas
+**nunca** são corrigidos: uma caixinha chamada `"mostar"` continua
+sendo `mostar`, e `mostrar ("mostar")` apresenta o texto `mostar`.
+Quando a palavra escrita pode ser duas palavras-chave diferentes, a
+multiUM não adivinha: produz erro em português, com a linha e as
+opções, como em `sentao`, que pode ser `então` ou `senão`.
+
+### Truques rápidos de guardar e mostrar
+
+Guardar um valor em uma caixinha pode ser escrito de forma curta, com
+ou sem aspas no nome, com ou sem parênteses no valor:
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+mostrar (chae)
+chae eh 8
+mostrar chae
+chae = 9
+mostrar chae
+"chae" = (10)
+mostrar (chae)
+"chae" e (11)
+mostrar chae
+"chae" é "madoka"
+mostrar chae
+```
+
+Respostas: `7`, `8`, `9`, `10`, `11` e `madoka`. Todas essas formas
+criam ou alteram a caixinha `chae`, como
+`a "chae" eh igual a (7)` faria. Também valem `"chae" igual a 7` e
+`"nome" igual "madoka"`.
+
+Apresentar também pode ser curto: `mostrar chae`, `mostra chae` e
+`mostre chae` apresentam o valor sem parênteses, e comandos podem ser
+ligados com `e` na mesma linha:
+
+```um
+importar + "multiUM"
+mostra "oi" e mostra "tchau"
+```
+
+Respostas: `oi` e `tchau`. No núcleo, os comandos também podem ser
+ligados com `and` (inglês) e `y` (espanhol), como em
+`show "hi" and show "bye"`; no Univerdroid, essa ligação com `and` e
+`y` ainda não é separada e produz erro.
+
+Uma expressão solta em uma linha apresenta o resultado, sem precisar
+de `mostrar`:
+
+```um
+importar + "multiUM"
+"chae" eh (7)
+chae + 1
+```
+
+Resposta: `8`.
+
+### Magias da extensão e normalização sem executar
+
+Depois do import, duas magias ficam disponíveis:
+
+| Magia | Descrição |
+| --- | --- |
+| `multiUM_versao()` | versão da extensão multiUM, `0.6.0` nesta versão da UM |
+| `multiUM_normalizar(texto)` | o programa do texto na forma canônica da UM, sem executar |
+
+```um
+importar + "multiUM"
+mostrar (multiUM_versao())
+a "canonico" eh igual a (multiUM_normalizar("\"chae\" eh (7)"))
+mostrar (canonico)
+mostrar (multiUM_normalizar("chae + 1"))
+```
+
+Respostas: `0.6.0`, `a "chae" eh igual a (7)` e `mostrar (chae + 1)`.
+As formas com sublinhado, `multi_um_versao()` e
+`multi_um_normalizar(texto)`, também são aceitas no núcleo.
+
+No terminal, `um multiUM programa.um` imprime o programa inteiro
+normalizado para a forma canônica, sem executar nada (a caixa do
+comando não importa: `um multiUm` e `um MULTIUM` também funcionam).
+É a forma de conferir o que a multiUM entendeu e de converter um
+programa de truques para a forma clássica. O comando
+`um importar + "multiUM"` confirma que a extensão está disponível, e
+`um bibliotecas` a lista entre as extensões oficiais.
+
+### Sem importar: erro que ensina, sem executar
+
+Sem a extensão importada, um truque reconhecível — como
+`"chae" eh (7)`, `chae eh 7`, `mostra "oi" e mostra "tchau"`, `oie`,
+`mostar (1)` ou `multiUM_versao()` — não executa nada, nem mesmo as
+linhas anteriores do programa. O erro, em português e com o número da
+linha, explica que a forma é um truque da multiUM e orienta a importar
+a extensão no início do programa: `importar + "multiUM"`. As formas
+que já funcionavam sem a extensão continuam funcionando sem ela, como
+`chae = 7`, `mostrar chae`, `o brilho eh 42`, `oi`, `obrigado` e as
+frases de conversa da seção 17.
+
+### Limites honestos da multiUM
+
+- Comandos ligados por `e` dentro do corpo de uma linha só de `se`,
+  `enquanto`, `repete` ou `para cada` ainda não são separados no
+  núcleo: `repete 2 vezes: mostra "oi" e mostra "tchau"` produz erro
+  orientando a escrever o bloco em várias linhas, com os comandos
+  ligados dentro dele e `fim` no fim. No Univerdroid, essa forma é
+  separada de maneira parcial e o resultado pode diferir; a forma em
+  várias linhas é a recomendada nos dois.
+- A correção de digitação vale somente com distância de uma letra, em
+  palavra-chave de cinco letras ou mais e em posição de
+  palavra-chave. Erro maior continua sendo erro normal, com linha e
+  orientação.
+- No Univerdroid, `chae e 7` e `chae igual 7` sem aspas são formas
+  ambíguas — guardar um valor ou comparar — e produzem erro em
+  português com as opções; no núcleo, são atribuição. A forma com
+  aspas, `"chae" e (7)`, e a forma `chae eh 7` funcionam nos dois.
+- Textos entre aspas, nomes entre aspas e comentários nunca são
+  alterados pela normalização, em nenhum dos dois interpretadores.
 
 ---
 

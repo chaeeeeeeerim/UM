@@ -1,4 +1,8 @@
-# Instalador da University M+ (UM) para Windows
+# Instalador da University M+ (UM) para Windows (versão 0.6.0)
+#
+# No Windows, a instalação compila a partir do código-fonte com o
+# Rust; os executáveis prontos com SHA-256 são os da release
+# v0.6.0 para Termux/aarch64 e Linux/x86_64 (ver install.sh).
 #
 #   powershell -ExecutionPolicy Bypass -File.\install.ps1
 #   powershell -ExecutionPolicy Bypass -File.\install.ps1 -Desinstalar
@@ -55,4 +59,5 @@ Write-Host "University M+ instalada com sucesso."
 Write-Host "Reinicie o terminal e execute os comandos de verificação:"
 Write-Host "  um --ajuda"
 Write-Host "  um rodar exemplos\fofura.um"
+Write-Host "  um rodar exemplos\multi-um.um"
 Write-Host "  um            (terminal interativo)"
