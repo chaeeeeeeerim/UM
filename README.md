@@ -28,7 +28,7 @@ Abre o Termux e cola um comando de cada vez:
 
 ```bash
 pkg update
-pkg install git rust curl
+pkg install git curl
 git clone https://github.com/chaeeeeeeerim/UM.git
 cd UM
 bash install.sh
@@ -36,6 +36,12 @@ um rodar exemplos/fofura.um
 ```
 
 Se sair `1000`, deu certo! 🎉
+
+**Não precisa instalar o Rust.** O instalador baixa o programa já pronto
+(menos de 1 MB), confere a assinatura dele (sha256) e instala. Compilar
+no celular pediria uns 132 MB de download e 621 MB de espaço pro Rust —
+isso virou opcional: só compila quem quiser, com
+`bash install.sh --compilar` (aí sim precisa do `pkg install rust`).
 
 Depois disso, o comando `um` funciona de qualquer pasta:
 
@@ -55,9 +61,12 @@ bash install.sh
 um rodar exemplos/fofura.um
 ```
 
-O instalador compila a UM (precisa do Rust/cargo; se não tiver, ele te
-mostra como instalar) e coloca o comando `um` em `~/.local/bin` e as
-bibliotecas em `~/.local/share/um/bibliotecas`.
+O instalador baixa o programa já pronto (x86_64 ou aarch64, menos de
+1 MB, com assinatura sha256 conferida) e coloca o comando `um` em
+`~/.local/bin` e as bibliotecas em `~/.local/share/um/bibliotecas`.
+Não precisa do Rust. Quem preferir compilar do código-fonte usa
+`bash install.sh --compilar` (aí precisa do Rust/cargo). Se o download
+não der certo, o instalador avisa em português e tenta compilar.
 
 ## Instalar no Windows 🪟
 
@@ -115,8 +124,9 @@ E tem exemplos prontos na pasta [`exemplos/`](exemplos/):
   (banco de dados em arquivo JSON) — e você pode criar as suas
 - Terminal interativo com memória (`um` sozinho), `um verificar` pra
   conferir a escrita sem rodar, erros em português com linha e dica
-- Núcleo em **Rust, zero dependências**: compila leve e rápido, inclusive
-  no Termux
+- Núcleo em **Rust, zero dependências**, com programa pronto pra baixar
+  (Termux/aarch64 e Linux/x86_64, menos de 1 MB): instalar **não**
+  precisa compilar nem baixar o Rust (que no Termux ocuparia ~621 MB)
 
 ### Internet e Discord, com honestidade 🌐
 

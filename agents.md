@@ -107,6 +107,36 @@ UM_PREFIX=/tmp/um-teste bash install.sh   # instalação de teste numa pasta
 - Mensagem de commit em português simples, dizendo o que mudou pra quem
   usa a linguagem.
 
+## Release e instalação leve (não quebrar)
+
+- **Instalar no Termux não pode exigir o Rust.** O Rust no Termux é
+  ~132 MB de download / ~621 MB de disco e o celular do Andrew não tem
+  esse espaço sobrando. O caminho normal do `install.sh` baixa o
+  programa pronto da release do GitHub, confere o sha256 (embutido no
+  script) e instala; compilar é só com `--compilar` ou como reserva
+  quando o download falha, sempre avisando em português — e nunca
+  instalar o Rust automaticamente sem a pessoa pedir.
+- Binários da release são **estáticos (musl)**: `aarch64-unknown-linux-musl`
+  pro Termux/Android (`um-vX.Y.Z-termux-aarch64`) e
+  `x86_64-unknown-linux-musl` pro Linux (`um-vX.Y.Z-linux-x86_64`),
+  com arquivo `.sha256` do lado de cada um. Estático = sem interpretador
+  ELF nem biblioteca dinâmica, então roda no Termux sem depender do
+  bionic nem de biblioteca do aparelho.
+- Pra compilar os binários da release (sem toolchain cruzada instalada,
+  o `rust-lld` que vem com o Rust resolve):
+  `rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl`
+  e `RUSTFLAGS="-C linker=rust-lld" cargo build --release --target <alvo>`.
+  Conferir com `file`/`readelf` (arquitetura, estático, sem interp) e,
+  se der, rodar sob `qemu-aarch64`: `--versao`, `exemplos/fofura.um`
+  tem que sair `1000`.
+- **Release nova = atualizar junto**: `VERSAO` e os dois sha256 embutidos
+  no `install.sh`, os comandos no README e os assets da release no
+  GitHub. Depois de publicar a release, baixar o asset de volta e
+  conferir o sha256 — o `install.sh` depende dessa URL funcionando.
+- Nunca afirmar que o binário roda no celular do Andrew sem ele testar:
+  qemu/arquitetura/sha é o que a gente confere daqui; o aparelho dele é
+  a prova final.
+
 ## Tom
 
 A UM é fofa e acolhedora, mas nunca boba: explica de verdade, sem
