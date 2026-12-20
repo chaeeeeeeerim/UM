@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.1.0";
+pub const VERSAO: &str = "0.2.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -62,7 +62,7 @@ impl Valor {
             Valor::Nada => false,
             Valor::SimNao(b) => *b,
             Valor::Numero(n) => *n != 0.0,
-            Valor::Texto(t) => !t.is_empty() && norm(t) != "nao" && norm(t) != "false",
+            Valor::Texto(t) => !t.is_empty() && norm(t) != "nao" && norm(t) != "false" && norm(t) != "no",
             Valor::Lista(_) | Valor::Objeto(_) => true,
         }
     }
@@ -178,6 +178,7 @@ pub fn norm(s: &str) -> String {
             'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ô' | 'Õ' => 'o',
             'ú' | 'ù' | 'û' | 'ü' | 'Ú' => 'u',
             'ç' | 'Ç' => 'c',
+            'ñ' | 'Ñ' => 'n',
             outro => outro.to_ascii_lowercase(),
         })
         .collect()
@@ -267,7 +268,7 @@ struct Tok {
 /// Depois de `--`, só esses comandos são enfeite (setinha). Qualquer outra
 /// coisa depois de `--` é comentário — assim `-- O primeiro programa`
 /// continua sendo comentário, e `-- mostrar (...)` continua funcionando.
-const COMANDOS: &[&str] = &["mostrar", "imprimir", "falar"];
+const COMANDOS: &[&str] = &["mostrar", "imprimir", "falar", "show", "print", "say"];
 
 fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
     let chars: Vec<char> = fonte.chars().collect();
@@ -443,14 +444,15 @@ struct Expr {
 
 #[derive(Debug, Clone)]
 enum ExprTipo {
-    Nada,
-    SimNao(bool),
     Numero(f64),
     /// Texto puro, garantido: ("assim") com parênteses.
     TextoPuro(String),
     /// "palavra" solta: se existe caixinha com esse nome, é ela; senão é texto.
     NomeOuTexto(String),
     Var(String),
+    /// sim/yes/si/nao/no/nada...: se existir caixinha com esse nome,
+    /// eh ela; senao eh o valor (assim "si" pode ser nome de caixinha).
+    LiteralOuVar(String, Option<bool>),
     Lista(Vec<Expr>),
     Mapa(Vec<(String, Expr)>),
     Chamada(String, Vec<Expr>),
@@ -535,6 +537,72 @@ impl Parser {
     fn espiar_palavra(&self, adiante: usize, p: &str) -> bool {
         matches!(&self.espiar(adiante).token, Token::Nome(x) if norm(x) == p)
     }
+    fn eh_alguma(&self, palavras: &[&str]) -> bool {
+        matches!(&self.atual().token, Token::Nome(x) if palavras.contains(&norm(x).as_str()))
+    }
+    fn espiar_alguma(&self, adiante: usize, palavras: &[&str]) -> bool {
+        matches!(&self.espiar(adiante).token, Token::Nome(x) if palavras.contains(&norm(x).as_str()))
+    }
+    /// Fim de bloco em qualquer lingua: fim (PT) / end (EN) / fin (ES).
+    fn eh_fim(&self) -> bool {
+        self.eh_alguma(&["fim", "end", "fin"])
+    }
+    /// "senao" em qualquer lingua: senao / else / sino / si no.
+    /// "si no" so eh senao quando depois vem si/entonces/then ou a linha
+    /// acaba; "si no (cond) entonces" continua sendo "se nao cond".
+    fn eh_senao(&self) -> bool {
+        if self.eh_alguma(&["senao", "else", "sino"]) {
+            return true;
+        }
+        self.eh_palavra("si")
+            && self.espiar_palavra(1, "no")
+            && (self.espiar_alguma(2, &["si", "entonces", "entao", "then"])
+                || matches!(self.espiar(2).token, Token::NovaLinha | Token::Fim))
+    }
+    fn consumir_senao(&mut self) {
+        if self.eh_palavra("si") {
+            self.avancar();
+            self.avancar(); // no
+        } else {
+            self.avancar();
+        }
+    }
+    /// "pegar" do tentar em qualquer lingua.
+    fn eh_pegar(&self) -> bool {
+        self.eh_alguma(&["pegar", "catch", "capturar", "atrapar"])
+    }
+    fn esperar_fim(&mut self, quem: &str) -> Result<(), ErroUm> {
+        if self.eh_fim() {
+            self.avancar();
+            Ok(())
+        } else if matches!(self.atual().token, Token::Fim) {
+            let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
+            e.incompleto = true;
+            Err(e.com_dica(format!("todo {} termina com fim (end / fin tambem valem)", quem)))
+        } else {
+            Err(ErroUm::novo(
+                self.linha(),
+                format!("eu esperava 'fim' pra fechar o {} aqui", quem),
+            )
+            .com_dica("fim, end e fin valem do mesmo jeito".to_string()))
+        }
+    }
+    fn esperar_alguma(&mut self, palavras: &[&str], dica: &str) -> Result<(), ErroUm> {
+        if self.eh_alguma(palavras) {
+            self.avancar();
+            Ok(())
+        } else if matches!(self.atual().token, Token::Fim) {
+            let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
+            e.incompleto = true;
+            Err(e.com_dica(dica.to_string()))
+        } else {
+            Err(ErroUm::novo(
+                self.linha(),
+                format!("eu esperava a palavra '{}' aqui", palavras[0]),
+            )
+            .com_dica(dica.to_string()))
+        }
+    }
     fn palavra_atual(&self) -> Option<String> {
         match &self.atual().token {
             Token::Nome(x) => Some(norm(x)),
@@ -564,22 +632,6 @@ impl Parser {
                 self.linha(),
                 format!("eu esperava '{}' aqui", s),
             ))
-        }
-    }
-    fn esperar_palavra(&mut self, p: &str, dica: &str) -> Result<(), ErroUm> {
-        if self.eh_palavra(p) {
-            self.avancar();
-            Ok(())
-        } else if matches!(self.atual().token, Token::Fim) {
-            let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
-            e.incompleto = true;
-            Err(e.com_dica(dica.to_string()))
-        } else {
-            Err(ErroUm::novo(
-                self.linha(),
-                format!("eu esperava a palavra '{}' aqui", p),
-            )
-            .com_dica(dica.to_string()))
         }
     }
     /// Nome de caixinha/fichinha: aceita "assim" ou assim.
@@ -621,6 +673,12 @@ impl Parser {
             if matches!(self.atual().token, Token::Fim) {
                 break;
             }
+            if (paradas.contains(&"fim") && self.eh_fim())
+                || (paradas.contains(&"senao") && self.eh_senao())
+                || (paradas.contains(&"pegar") && self.eh_pegar())
+            {
+                break;
+            }
             if let Some(p) = self.palavra_atual() {
                 if paradas.contains(&p.as_str()) {
                     break;
@@ -645,7 +703,7 @@ impl Parser {
             );
             e.incompleto = true;
             return Err(e.com_dica(format!(
-                "todo {} termina com a palavra fim numa linha sozinha",
+                "todo {} termina com a palavra fim numa linha sozinha (end / fin tambem valem)",
                 quem
             )));
         }
@@ -655,26 +713,54 @@ impl Parser {
     fn comando(&mut self) -> Result<Comando, ErroUm> {
         let linha = self.linha();
         let palavra = self.palavra_atual().unwrap_or_default();
+        // Portugues eh a lingua principal; ingles e espanhol sao apelidos
+        // (aliases) das mesmas palavras. Nome entre aspas nunca eh traduzido.
+        let palavra = match palavra.as_str() {
+            "the" | "el" | "la" | "los" | "las" | "create" | "crear" => "a",
+            "change" | "cambiar" => "mudar",
+            "add" | "anadir" | "agregar" | "put" => "adicionar",
+            "show" | "print" | "say" => "mostrar",
+            "if" | "si" => "se",
+            "while" | "mientras" => "enquanto",
+            "repeat" => "repetir",
+            "for" => "para",
+            "magic" => "magia",
+            "return" | "regresar" => "devolver",
+            "try" | "intentar" => "tentar",
+            "use" => "usar",
+            "throw" | "fail" | "fallar" => "falhar",
+            "stop" | "break" => "parar",
+            "continue" => "continuar",
+            outra => outra,
+        }
+        .to_string();
         let tipo = match palavra.as_str() {
             "a" | "o" | "criar" => {
                 self.avancar();
+                // create the "x" / crear la "x": artigo opcional depois
+                if self.eh_alguma(&["the", "el", "la", "los", "las", "a", "o"])
+                    && matches!(self.espiar(1).token, Token::Texto(_))
+                {
+                    self.avancar();
+                }
                 let nome = self.esperar_nome()?;
-                if self.eh_palavra("existe") {
+                if self.eh_alguma(&["existe", "exists"]) {
                     self.avancar();
                     ComandoTipo::CriarFichinha(nome)
                 } else {
-                    // a "x" eh igual a (valor) | a "x" é igual a valor | a "x" = valor | a "x" vale valor
-                    if self.eh_palavra("eh") || self.eh_palavra("e") {
+                    // a "x" eh igual a (v) | the "x" is equal to/a (v) |
+                    // la "x" es igual a (v) | a "x" = valor | a "x" vale valor
+                    if self.eh_alguma(&["eh", "e", "is", "es"]) {
                         self.avancar();
-                        if self.eh_palavra("igual") {
+                        if self.eh_alguma(&["igual", "equal"]) {
                             self.avancar();
                         }
-                        if self.eh_palavra("a") {
+                        if self.eh_alguma(&["a", "to"]) {
                             self.avancar();
                         }
                     } else if self.eh_simbolo("=") {
                         self.avancar();
-                    } else if self.eh_palavra("vale") {
+                    } else if self.eh_alguma(&["vale", "equals"]) {
                         self.avancar();
                     } else {
                         return Err(ErroUm::novo(
@@ -682,8 +768,8 @@ impl Parser {
                             format!("depois de a \"{}\" eu esperava 'existe' ou 'eh igual a'", nome),
                         )
                         .com_dica(format!(
-                            "exemplos: a \"{}\" existe  /  a \"{}\" eh igual a (5)",
-                            nome, nome
+                            "exemplos: a \"{}\" existe  /  a \"{}\" eh igual a (5)  /  the \"{}\" is equal to (5)",
+                            nome, nome, nome
                         )));
                     }
                     let valor = self.expressao()?;
@@ -692,18 +778,29 @@ impl Parser {
             }
             "mudar" => {
                 self.avancar();
-                let nome = self.esperar_nome()?;
-                if self.eh_palavra("de") {
-                    // mudar "campo" de "fichinha" para (valor)
+                if self.eh_alguma(&["the", "el", "la", "a", "o"])
+                    && matches!(self.espiar(1).token, Token::Texto(_))
+                {
                     self.avancar();
+                }
+                let nome = self.esperar_nome()?;
+                if self.eh_alguma(&["de", "from"]) {
+                    // mudar "campo" de "fichinha" para (valor)
+                    // change "campo" from "fichinha" to (valor)
+                    self.avancar();
+                    if self.eh_alguma(&["the", "el", "la", "a", "o"])
+                        && matches!(self.espiar(1).token, Token::Texto(_))
+                    {
+                        self.avancar();
+                    }
                     let ficha = self.esperar_nome()?;
-                    if self.eh_palavra("para") || self.eh_palavra("a") {
+                    if self.eh_alguma(&["para", "a", "to"]) {
                         self.avancar();
                     }
                     let valor = self.valor_mudar()?;
                     ComandoTipo::MudarCampo(nome, ficha, valor)
                 } else {
-                    if self.eh_palavra("para") || self.eh_palavra("a") {
+                    if self.eh_alguma(&["para", "a", "to"]) {
                         self.avancar();
                     }
                     let valor = self.valor_mudar()?;
@@ -712,20 +809,33 @@ impl Parser {
             }
             "adicionar" | "colocar" => {
                 self.avancar();
-                // adicionar a "campo" a "fichinha"
-                if self.eh_palavra("a")
+                // adicionar a "campo" a "fichinha" (liga, nao copia)
+                // add the "campo" to the "fichinha"
+                // anadir la "campo" a la "fichinha"
+                let artigos = ["a", "o", "the", "el", "la", "los", "las"];
+                let ligado = (self.eh_alguma(&artigos)
                     && matches!(self.espiar(1).token, Token::Texto(_))
-                    && self.espiar_palavra(2, "a")
-                {
-                    self.avancar();
+                    && self.espiar_alguma(2, &["a", "to"]))
+                    || (matches!(self.atual().token, Token::Texto(_))
+                        && self.espiar_alguma(1, &["a", "to"])
+                        && (matches!(self.espiar(2).token, Token::Texto(_))
+                            || (self.espiar_alguma(2, &artigos)
+                                && matches!(self.espiar(3).token, Token::Texto(_)))));
+                if ligado {
+                    if self.eh_alguma(&artigos) {
+                        self.avancar();
+                    }
                     let campo = self.esperar_nome()?;
-                    self.avancar(); // o segundo "a"
+                    self.avancar(); // a / to
+                    if self.eh_alguma(&artigos) {
+                        self.avancar();
+                    }
                     let ficha = self.esperar_nome()?;
                     ComandoTipo::AdicionarLigado(campo, ficha)
                 } else {
                     let valor = self.expressao()?;
-                    self.esperar_palavra(
-                        "em",
+                    self.esperar_alguma(
+                        &["em", "in", "en", "to", "a"],
                         "pra colocar numa lista: adicionar (valor) em \"lista\"",
                     )?;
                     let lista = self.expressao_com_nomes()?;
@@ -747,7 +857,7 @@ impl Parser {
                 self.avancar();
                 let mut ramos = Vec::new();
                 let cond = self.expressao_com_nomes()?;
-                if self.eh_palavra("entao") {
+                if self.eh_alguma(&["entao", "then", "entonces"]) {
                     self.avancar();
                 }
                 let corpo = self.bloco_ate_fim(&["senao"], "se")?;
@@ -755,19 +865,19 @@ impl Parser {
                 let mut senao = None;
                 loop {
                     self.pular_linhas();
-                    if self.eh_palavra("senao") {
-                        self.avancar();
-                        if self.eh_palavra("se") {
+                    if self.eh_senao() {
+                        self.consumir_senao();
+                        if self.eh_alguma(&["se", "if", "si"]) {
                             self.avancar();
                             let cond = self.expressao_com_nomes()?;
-                            if self.eh_palavra("entao") {
+                            if self.eh_alguma(&["entao", "then", "entonces"]) {
                                 self.avancar();
                             }
                             let corpo = self.bloco_ate_fim(&["senao"], "se")?;
                             ramos.push((cond, corpo));
                             continue;
                         }
-                        if self.eh_palavra("entao") {
+                        if self.eh_alguma(&["entao", "then", "entonces"]) {
                             self.avancar();
                         }
                         senao = Some(self.bloco_ate_fim(&[], "se")?);
@@ -775,40 +885,40 @@ impl Parser {
                     break;
                 }
                 self.pular_linhas();
-                self.esperar_palavra("fim", "todo se termina com fim")?;
+                self.esperar_fim("se")?;
                 ComandoTipo::Se(ramos, senao)
             }
             "enquanto" => {
                 self.avancar();
                 let cond = self.expressao_com_nomes()?;
-                if self.eh_palavra("entao") || self.eh_palavra("faca") {
+                if self.eh_alguma(&["entao", "then", "entonces", "faca", "do", "hacer"]) {
                     self.avancar();
                 }
                 let corpo = self.bloco_ate_fim(&[], "enquanto")?;
                 self.pular_linhas();
-                self.esperar_palavra("fim", "todo enquanto termina com fim")?;
+                self.esperar_fim("enquanto")?;
                 ComandoTipo::Enquanto(cond, corpo)
             }
             "repetir" => {
                 self.avancar();
                 let vezes = self.expressao()?;
-                if self.eh_palavra("vezes") || self.eh_palavra("vez") {
+                if self.eh_alguma(&["vezes", "vez", "times", "veces"]) {
                     self.avancar();
                 }
                 let corpo = self.bloco_ate_fim(&[], "repetir")?;
                 self.pular_linhas();
-                self.esperar_palavra("fim", "todo repetir termina com fim")?;
+                self.esperar_fim("repetir")?;
                 ComandoTipo::Repetir(vezes, corpo)
             }
             "para" => {
                 self.avancar();
-                self.esperar_palavra("cada", "assim: para cada \"item\" em \"lista\"")?;
+                self.esperar_alguma(&["cada", "each"], "assim: para cada \"item\" em \"lista\"")?;
                 let item = self.esperar_nome()?;
-                self.esperar_palavra("em", "assim: para cada \"item\" em \"lista\"")?;
+                self.esperar_alguma(&["em", "in", "en"], "assim: para cada \"item\" em \"lista\"")?;
                 let lista = self.expressao_com_nomes()?;
                 let corpo = self.bloco_ate_fim(&[], "para cada")?;
                 self.pular_linhas();
-                self.esperar_palavra("fim", "todo para cada termina com fim")?;
+                self.esperar_fim("para cada")?;
                 ComandoTipo::ParaCada(item, lista, corpo)
             }
             "magia" => {
@@ -840,13 +950,13 @@ impl Parser {
                 }
                 let corpo = self.bloco_ate_fim(&[], "magia")?;
                 self.pular_linhas();
-                self.esperar_palavra("fim", "toda magia termina com fim")?;
+                self.esperar_fim("magia")?;
                 ComandoTipo::Magia(nome, parametros, corpo)
             }
             "devolver" | "retornar" => {
                 self.avancar();
                 if matches!(self.atual().token, Token::NovaLinha | Token::Fim)
-                    || self.eh_palavra("fim")
+                    || self.eh_fim()
                 {
                     ComandoTipo::Devolver(None)
                 } else {
@@ -857,11 +967,25 @@ impl Parser {
                 self.avancar();
                 let corpo = self.bloco_ate_fim(&["pegar"], "tentar")?;
                 self.pular_linhas();
-                self.esperar_palavra("pegar", "assim: tentar ... pegar \"erro\" ... fim")?;
+                if self.eh_pegar() {
+                    self.avancar();
+                } else if matches!(self.atual().token, Token::Fim) {
+                    let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
+                    e.incompleto = true;
+                    return Err(e.com_dica(
+                        "assim: tentar ... pegar \"erro\" ... fim".to_string(),
+                    ));
+                } else {
+                    return Err(ErroUm::novo(
+                        self.linha(),
+                        "eu esperava a palavra 'pegar' aqui",
+                    )
+                    .com_dica("assim: tentar ... pegar \"erro\" ... fim".to_string()));
+                }
                 let nome_erro = if matches!(
                     self.atual().token,
                     Token::Texto(_) | Token::Nome(_)
-                ) && !self.eh_palavra("fim")
+                ) && !self.eh_fim()
                 {
                     Some(self.esperar_nome()?)
                 } else {
@@ -869,7 +993,7 @@ impl Parser {
                 };
                 let socorro = self.bloco_ate_fim(&[], "tentar")?;
                 self.pular_linhas();
-                self.esperar_palavra("fim", "todo tentar termina com fim")?;
+                self.esperar_fim("tentar")?;
                 ComandoTipo::Tentar(corpo, nome_erro, socorro)
             }
             "usar" => {
@@ -879,7 +1003,7 @@ impl Parser {
             }
             "dar" => {
                 self.avancar();
-                self.esperar_palavra("erro", "assim: dar erro (\"deu ruim\")")?;
+                self.esperar_alguma(&["erro", "error"], "assim: dar erro (\"deu ruim\")")?;
                 ComandoTipo::DarErro(self.expressao()?)
             }
             "falhar" => {
@@ -945,7 +1069,7 @@ impl Parser {
 
     fn expr_ou(&mut self) -> Result<Expr, ErroUm> {
         let mut esq = self.expr_e()?;
-        while self.eh_palavra("ou") {
+        while self.eh_alguma(&["ou", "or", "o"]) {
             let linha = self.linha();
             self.avancar();
             let dir = self.expr_e()?;
@@ -959,7 +1083,7 @@ impl Parser {
 
     fn expr_e(&mut self) -> Result<Expr, ErroUm> {
         let mut esq = self.expr_comparacao()?;
-        while self.eh_palavra("e") {
+        while self.eh_alguma(&["e", "and", "y"]) {
             let linha = self.linha();
             self.avancar();
             let dir = self.expr_comparacao()?;
@@ -986,55 +1110,43 @@ impl Parser {
             Some("<")
         } else if self.eh_simbolo(">") {
             Some(">")
-        } else if (self.eh_palavra("eh") || self.eh_palavra("e"))
-            && self.espiar_palavra(1, "igual")
+        } else if self.eh_alguma(&["eh", "e", "is", "es"])
+            && (self.espiar_alguma(1, &["igual", "equal"])
+                || (self.espiar_alguma(1, &["nao", "not", "no"])
+                    && self.espiar_alguma(2, &["igual", "equal"]))
+                || self.espiar_alguma(
+                    1,
+                    &["maior", "menor", "greater", "less", "smaller", "mayor", "diferente", "different"],
+                ))
         {
+            // eh igual a / is equal to / es igual a / is not equal to /
+            // is greater than / es mayor que / is different from
+            self.avancar(); // eh/is/es
+            let negado = if self.eh_alguma(&["nao", "not", "no"]) {
+                self.avancar();
+                true
+            } else {
+                false
+            };
+            if self.eh_alguma(&["igual", "equal"]) {
+                self.avancar();
+                if self.eh_alguma(&["a", "to"]) {
+                    self.avancar();
+                }
+                Some(if negado { "!=" } else { "==" })
+            } else {
+                self.comparacao_palavra()
+            }
+        } else if self.eh_alguma(&["igual", "equal", "equals"]) {
             self.avancar();
-            self.avancar();
-            if self.eh_palavra("a") {
+            if self.eh_alguma(&["a", "to"]) {
                 self.avancar();
             }
             Some("==")
-        } else if self.eh_palavra("maior") {
-            self.avancar();
-            if self.eh_palavra("ou") {
-                self.avancar();
-                if self.eh_palavra("igual") {
-                    self.avancar();
-                }
-                if self.eh_palavra("a") || self.eh_palavra("que") {
-                    self.avancar();
-                }
-                Some(">=")
-            } else {
-                if self.eh_palavra("que") {
-                    self.avancar();
-                }
-                Some(">")
-            }
-        } else if self.eh_palavra("menor") {
-            self.avancar();
-            if self.eh_palavra("ou") {
-                self.avancar();
-                if self.eh_palavra("igual") {
-                    self.avancar();
-                }
-                if self.eh_palavra("a") || self.eh_palavra("que") {
-                    self.avancar();
-                }
-                Some("<=")
-            } else {
-                if self.eh_palavra("que") {
-                    self.avancar();
-                }
-                Some("<")
-            }
-        } else if self.eh_palavra("diferente") {
-            self.avancar();
-            if self.eh_palavra("de") {
-                self.avancar();
-            }
-            Some("!=")
+        } else if self.eh_alguma(&[
+            "maior", "menor", "greater", "less", "smaller", "mayor", "diferente", "different",
+        ]) {
+            self.comparacao_palavra()
         } else {
             None
         };
@@ -1055,19 +1167,67 @@ impl Parser {
         }
     }
 
+    /// maior que / greater than / mayor que / menor ou igual a /
+    /// less or equal to / menor o igual a / diferente de / different from
+    fn comparacao_palavra(&mut self) -> Option<&'static str> {
+        if self.eh_alguma(&["maior", "greater", "mayor"]) {
+            self.avancar();
+            if self.eh_alguma(&["ou", "or", "o"]) {
+                self.avancar();
+                if self.eh_alguma(&["igual", "equal"]) {
+                    self.avancar();
+                }
+                if self.eh_alguma(&["a", "que", "to", "than"]) {
+                    self.avancar();
+                }
+                Some(">=")
+            } else {
+                if self.eh_alguma(&["que", "than"]) {
+                    self.avancar();
+                }
+                Some(">")
+            }
+        } else if self.eh_alguma(&["menor", "less", "smaller"]) {
+            self.avancar();
+            if self.eh_alguma(&["ou", "or", "o"]) {
+                self.avancar();
+                if self.eh_alguma(&["igual", "equal"]) {
+                    self.avancar();
+                }
+                if self.eh_alguma(&["a", "que", "to", "than"]) {
+                    self.avancar();
+                }
+                Some("<=")
+            } else {
+                if self.eh_alguma(&["que", "than"]) {
+                    self.avancar();
+                }
+                Some("<")
+            }
+        } else if self.eh_alguma(&["diferente", "different"]) {
+            self.avancar();
+            if self.eh_alguma(&["de", "from"]) {
+                self.avancar();
+            }
+            Some("!=")
+        } else {
+            None
+        }
+    }
+
     fn expr_soma(&mut self) -> Result<Expr, ErroUm> {
         let mut esq = self.expr_termo()?;
         loop {
             let linha = self.linha();
             // (campo) - de (fichinha)  /  (campo) de (fichinha)
-            let acesso = (self.eh_simbolo("-") && self.espiar_palavra(1, "de"))
-                || self.eh_palavra("de");
+            let acesso = (self.eh_simbolo("-") && self.espiar_alguma(1, &["de", "from"]))
+                || self.eh_alguma(&["de", "from"]);
             if acesso {
                 if let Some(campo) = nome_do_acesso(&esq) {
                     if self.eh_simbolo("-") {
                         self.avancar();
                     }
-                    self.avancar(); // de
+                    self.avancar(); // de / from
                     let objeto = self.expr_posfixo()?;
                     esq = Expr {
                         linha,
@@ -1120,14 +1280,15 @@ impl Parser {
             });
         }
         // "nao" sozinho eh o valor falso; "nao alguma-coisa" eh o contrario.
-        if self.eh_palavra("nao")
+        if self.eh_alguma(&["nao", "not", "no"])
             && (matches!(
                 self.espiar(1).token,
                 Token::Nome(_) | Token::Numero(_) | Token::Texto(_)
             ) || self.espiar_simbolo(1, "("))
-            && !self.espiar_palavra(1, "fim")
-            && !self.espiar_palavra(1, "senao")
-            && !self.espiar_palavra(1, "entao")
+            && !self.espiar_alguma(
+                1,
+                &["fim", "end", "fin", "senao", "else", "sino", "entao", "then", "entonces"],
+            )
         {
             self.avancar();
             let dentro = self.expr_unario()?;
@@ -1189,25 +1350,25 @@ impl Parser {
             Token::Nome(nome) => {
                 let n = norm(&nome);
                 match n.as_str() {
-                    "sim" | "verdadeiro" | "true" => {
+                    "sim" | "verdadeiro" | "true" | "yes" | "si" | "verdadero" => {
                         self.avancar();
                         Ok(Expr {
                             linha,
-                            tipo: ExprTipo::SimNao(true),
+                            tipo: ExprTipo::LiteralOuVar(nome, Some(true)),
                         })
                     }
-                    "nao" | "falso" | "false" => {
+                    "nao" | "falso" | "false" | "no" => {
                         self.avancar();
                         Ok(Expr {
                             linha,
-                            tipo: ExprTipo::SimNao(false),
+                            tipo: ExprTipo::LiteralOuVar(nome, Some(false)),
                         })
                     }
-                    "nada" | "nenhum" | "null" => {
+                    "nada" | "nenhum" | "null" | "nothing" | "none" | "ninguno" | "ningun" => {
                         self.avancar();
                         Ok(Expr {
                             linha,
-                            tipo: ExprTipo::Nada,
+                            tipo: ExprTipo::LiteralOuVar(nome, None),
                         })
                     }
                     _ => {
@@ -1702,8 +1863,13 @@ impl Interpretador {
     fn avaliar(&mut self, expr: &Expr) -> Resultado<Valor> {
         let linha = expr.linha;
         match &expr.tipo {
-            ExprTipo::Nada => Ok(Valor::Nada),
-            ExprTipo::SimNao(b) => Ok(Valor::SimNao(*b)),
+            ExprTipo::LiteralOuVar(nome, valor) => match self.celula(nome) {
+                Some(c) => Ok(c.borrow().clone()),
+                None => Ok(match valor {
+                    Some(b) => Valor::SimNao(*b),
+                    None => Valor::Nada,
+                }),
+            },
             ExprTipo::Numero(n) => Ok(Valor::Numero(*n)),
             ExprTipo::TextoPuro(t) => Ok(Valor::Texto(t.clone())),
             ExprTipo::NomeOuTexto(nome) => match self.celula(nome) {
@@ -1966,7 +2132,15 @@ impl Interpretador {
         if self.magias.contains_key(&chave) {
             return self.chamar_magia(&chave, nome, args, linha);
         }
-        self.chamar_pronta(&chave, nome, args, linha)
+        // apelido em ingles/espanhol de magia de biblioteca
+        // (discord_send -> discord_enviar), se ela estiver carregada
+        if let Some(alvo) = alias_magia_biblioteca(&chave) {
+            if self.magias.contains_key(alvo) {
+                return self.chamar_magia(alvo, nome, args, linha);
+            }
+        }
+        let canonica = alias_utilidade(&chave);
+        self.chamar_pronta(canonica, nome, args, linha)
     }
 
     fn chamar_magia(
@@ -2106,6 +2280,92 @@ pub fn encontrar_biblioteca(nome: &str, pasta_base: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Apelidos (aliases) das utilidades prontas: portugues eh o nome
+/// principal; ingles e espanhol chamam a mesma utilidade.
+/// Nome de magia criada pela pessoa sempre ganha do apelido.
+fn alias_utilidade(chave: &str) -> &str {
+    match chave {
+        "show" | "print" | "say" | "decir" => "mostrar",
+        "ask" | "preguntar" => "perguntar",
+        "type" => "tipo",
+        "size" | "length" | "tamano" | "longitud" => "tamanho",
+        "uppercase" | "mayusculo" | "mayuscula" | "mayusculas" => "maiusculo",
+        "lowercase" | "minuscula" | "minusculas" => "minusculo",
+        "replace" | "reemplazar" => "trocar",
+        "split" => "separar",
+        "join" | "unir" => "juntar",
+        "contains" | "contiene" => "contem",
+        "starts_with" | "starts" | "empieza" | "comienza" => "comeca",
+        "ends_with" | "ends" => "termina",
+        "slice" | "substring" | "pedazo" | "trozo" => "pedaco",
+        "trim" | "recortar" => "aparar",
+        "reverse" | "invertir" => "inverter",
+        "first" | "primero" => "primeiro",
+        "last" => "ultimo",
+        "get" | "obtener" => "pegar",
+        "pop" | "quitar_ultimo" => "tirar_ultimo",
+        "sort" => "ordenar",
+        "sum" | "sumar" => "somar",
+        "keys" | "claves" => "chaves",
+        "values" => "valores",
+        "transform" | "map" => "transformar",
+        "filter" => "filtrar",
+        "number" => "numero",
+        "integer" | "entero" => "inteiro",
+        "text" => "texto",
+        "round" | "redondear" => "arredondar",
+        "sqrt" | "root" => "raiz",
+        "power" => "potencia",
+        "abs" => "absoluto",
+        "floor" => "piso",
+        "ceil" | "ceiling" | "techo" => "teto",
+        "min" => "menor",
+        "max" | "mayor" => "maior",
+        "random_between" | "random_number" => "sortear",
+        "choose" | "pick" | "elegir" => "escolher",
+        "shuffle" | "mezclar" | "barajar" => "embaralhar",
+        "now" | "ahora" => "agora",
+        "today" | "hoy" => "hoje",
+        "time" => "hora",
+        "read_file" | "leer_archivo" => "ler_arquivo",
+        "write_file" | "escribir_archivo" => "escrever_arquivo",
+        "append_file" | "anadir_archivo" | "agregar_archivo" => "acrescentar_arquivo",
+        "file_exists" | "archivo_existe" => "arquivo_existe",
+        "delete_file" | "borrar_archivo" => "apagar_arquivo",
+        "list_folder" | "list_dir" | "listar_carpeta" => "listar_pasta",
+        "to_json" | "convertir_json" => "virar_json",
+        "from_json" | "parse_json" | "convertir_mapa" => "virar_mapa",
+        "read_json" | "leer_json" => "ler_json",
+        "env" | "environment" => "ambiente",
+        "args" | "arguments" => "argumentos",
+        "system" => "sistema",
+        "wait" | "sleep" => "esperar",
+        "fetch" | "get_url" => "buscar",
+        "post_json" => "enviar_json",
+        "http_request" | "peticion_internet" | "solicitud_internet" => "internet_requisicao",
+        "map_put" | "poner_en_mapa" => "colocar_no_mapa",
+        "map_remove" | "quitar_del_mapa" => "tirar_do_mapa",
+        outra => outra,
+    }
+}
+
+/// Apelidos das magias das bibliotecas que vem com a UM.
+fn alias_magia_biblioteca(chave: &str) -> Option<&'static str> {
+    Some(match chave {
+        "discord_send" => "discord_enviar",
+        "discord_read" => "discord_ler",
+        "discord_delete" => "discord_apagar",
+        "telegram_send" => "telegram_enviar",
+        "telegram_read" => "telegram_ler",
+        "database_load" | "db_load" => "banco_carregar",
+        "database_save" | "db_save" => "banco_salvar",
+        "database_put" | "db_put" | "database_set" | "db_set" => "banco_guardar",
+        "database_get" | "db_get" => "banco_pegar",
+        "database_delete" | "db_delete" => "banco_apagar",
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------- utilidades prontas
@@ -3164,6 +3424,10 @@ Primeiro programa:
 
 Isso responde: 1000
 
+A UM tambem entende ingles e espanhol (portugues eh a lingua principal):
+  the \"chaerin\" is equal a (5)
+  la \"chaerin\" es igual a (5)
+
 Pra aprender tudo, le o dicionary.md — ele explica cada palavra
 da linguagem do jeito mais simples possivel.";
 
@@ -3178,29 +3442,29 @@ fn rodar_cli(args: &[String]) -> i32 {
         return conversa();
     }
     match args[0].as_str() {
-        "--ajuda" | "-h" | "ajuda" | "--help" => {
+        "--ajuda" | "-h" | "ajuda" | "--help" | "help" | "--ayuda" | "ayuda" => {
             println!("{}", AJUDA);
             0
         }
-        "--versao" | "-v" | "versao" | "--version" => {
+        "--versao" | "-v" | "versao" | "--version" | "version" => {
             println!("Universal Magical (um) versao {}", VERSAO);
             0
         }
-        "rodar" | "run" => {
+        "rodar" | "run" | "ejecutar" | "correr" => {
             if args.len() < 2 {
                 eprintln!("Ops! Faltou o nome do programa: um rodar programa.um");
                 return 1;
             }
             rodar_arquivo(&args[1], &args[2..])
         }
-        "verificar" | "check" => {
+        "verificar" | "check" | "comprobar" => {
             if args.len() < 2 {
                 eprintln!("Ops! Faltou o nome do programa: um verificar programa.um");
                 return 1;
             }
             verificar_arquivo(&args[1])
         }
-        "novo" | "new" => {
+        "novo" | "new" | "nuevo" => {
             if args.len() < 2 {
                 eprintln!("Ops! Faltou o nome: um novo meu-programa");
                 return 1;
@@ -3375,7 +3639,7 @@ mostrar (\"Oi, \" + nome + \"! Que bom te ver aqui.\")
 fn conversa() -> i32 {
     println!("Universal Magical (.um) versao {} 🩷", VERSAO);
     println!("Conversa comigo: escreve um comando e aperta Enter.");
-    println!("Escreve ajuda pra ver exemplos, caixinhas pra ver suas caixinhas, sair pra ir embora.");
+    println!("Escreve ajuda pra ver exemplos, caixinhas pra ver suas caixinhas, sair pra ir embora. (help / boxes / exit e ayuda / cajitas / salir tambem valem)");
     let mut interpretador = Interpretador::novo();
     let entrada = std::io::stdin();
     let mut linhas = entrada.lock().lines();
@@ -3397,15 +3661,15 @@ fn conversa() -> i32 {
         let limpa = linha.trim().to_string();
         if acumulado.is_empty() {
             match norm(&limpa).as_str() {
-                "sair" | "tchau" | "exit" | "quit" => {
+                "sair" | "tchau" | "exit" | "quit" | "salir" | "adios" => {
                     println!("Tchau! Ate a proxima conversa. 🩷");
                     break;
                 }
-                "ajuda" | "help" => {
+                "ajuda" | "help" | "ayuda" => {
                     println!("{}", AJUDA);
                     continue;
                 }
-                "caixinhas" => {
+                "caixinhas" | "boxes" | "cajitas" => {
                     let mut nomes: Vec<(&String, &Celula)> =
                         interpretador.escopos[0].iter().collect();
                     nomes.sort_by(|a, b| a.0.cmp(b.0));
@@ -3767,4 +4031,188 @@ mod testes {
         );
         assert_eq!(saida, vec!["ok"]);
     }
+    #[test]
+    fn exemplo_do_andrew_em_ingles_is_equal_a() {
+        // O pedido dele, palavra por palavra: "is equal a" tambem vale.
+        let saida = rodar(
+            "the \"chaerin\" is equal a (5)\n\
+             show (chaerin)",
+        );
+        assert_eq!(saida, vec!["5"]);
+    }
+
+    #[test]
+    fn fofura_em_ingles_da_1000() {
+        let saida = rodar(
+            "the \"cuteness\" is equal to (5)\n\
+             the \"chaerin\" exists\n\
+             add the \"cuteness\" to the \"chaerin\"\n\
+             change \"cuteness\" to \"1000\"\n\
+             -- show (cuteness) - from (chaerin)",
+        );
+        assert_eq!(saida, vec!["1000"]);
+    }
+
+    #[test]
+    fn fofura_em_espanhol_da_1000() {
+        let saida = rodar(
+            "la \"ternura\" es igual a (5)\n\
+             la \"chaerin\" existe\n\
+             añadir la \"ternura\" a la \"chaerin\"\n\
+             cambiar \"ternura\" a \"1000\"\n\
+             -- mostrar (ternura) - de (chaerin)",
+        );
+        assert_eq!(saida, vec!["1000"]);
+        // agregar tambem vale
+        let saida = rodar(
+            "la \"ternura\" es igual a (5)\n\
+             la \"chaerin\" existe\n\
+             agregar la \"ternura\" a la \"chaerin\"\n\
+             cambiar \"ternura\" a \"1000\"\n\
+             mostrar (chaerin)",
+        );
+        assert_eq!(saida, vec!["chaerin { ternura: 1000 }"]);
+    }
+
+    #[test]
+    fn misturando_linguas_no_mesmo_programa() {
+        let saida = rodar(
+            "a \"fofura\" eh igual a (5)\n\
+             the \"chaerin\" exists\n\
+             añadir la \"fofura\" a la \"chaerin\"\n\
+             change \"fofura\" to \"1000\"\n\
+             mostrar ((fofura) - de (chaerin))\n\
+             show ((fofura) - from (chaerin))",
+        );
+        assert_eq!(saida, vec!["1000", "1000"]);
+    }
+
+    #[test]
+    fn ingles_se_enquanto_para_cada_magia() {
+        let saida = rodar(
+            "the \"age\" is equal to (17)\n\
+             if (age is greater than 18) then\n\
+               show (\"adult\")\n\
+             else if (age is greater or equal to 13) then\n\
+               show (\"teen\")\n\
+             else\n\
+               show (\"kid\")\n\
+             end\n\
+             the \"count\" is equal to (0)\n\
+             while (count is less than 3)\n\
+               change \"count\" to (count + 1)\n\
+             end\n\
+             show (count)\n\
+             the \"total\" is equal to (0)\n\
+             repeat (4) times\n\
+               change \"total\" to (total + 2)\n\
+             end\n\
+             show (total)\n\
+             for each \"fruit\" in ([\"apple\", \"banana\"])\n\
+               show (fruit)\n\
+             end\n\
+             magic factorial(\"n\")\n\
+               if (n is less or equal to 1) then\n\
+                 return (1)\n\
+               end\n\
+               return (n * factorial(n - 1))\n\
+             end\n\
+             show (factorial(5))",
+        );
+        assert_eq!(
+            saida,
+            vec!["teen", "3", "8", "apple", "banana", "120"]
+        );
+    }
+
+    #[test]
+    fn espanhol_si_mientras_para_cada() {
+        let saida = rodar(
+            "la \"edad\" es igual a (17)\n\
+             si (edad es mayor que 18) entonces\n\
+               mostrar (\"adulto\")\n\
+             si no si (edad es mayor o igual a 13) entonces\n\
+               mostrar (\"adolescente\")\n\
+             si no\n\
+               mostrar (\"nino\")\n\
+             fin\n\
+             la \"contador\" es igual a (0)\n\
+             mientras (contador es menor que 3)\n\
+               cambiar \"contador\" a (contador + 1)\n\
+             fin\n\
+             mostrar (contador)\n\
+             para cada \"fruta\" en ([\"manzana\", \"banana\"])\n\
+               mostrar (fruta)\n\
+             fin",
+        );
+        assert_eq!(saida, vec!["adolescente", "3", "manzana", "banana"]);
+    }
+
+    #[test]
+    fn logica_e_valores_em_outras_linguas() {
+        let saida = rodar(
+            "mostrar (yes and not false)\n\
+             mostrar (si y no falso)\n\
+             mostrar (true or false)\n\
+             mostrar (verdadero o falso)\n\
+             mostrar (5 is different from 3)\n\
+             mostrar (5 es diferente de 3)\n\
+             mostrar (nothing)\n\
+             mostrar (nada)",
+        );
+        assert_eq!(
+            saida,
+            vec!["sim", "sim", "sim", "sim", "sim", "sim", "nada", "nada"]
+        );
+    }
+
+    #[test]
+    fn utilidades_em_ingles_e_espanhol() {
+        let saida = rodar(
+            "show (size([1, 2, 3]))\n\
+             mostrar (tamaño([1, 2]))\n\
+             show (uppercase(\"oi\"))\n\
+             show (replace(\"gato preto\", \"preto\", \"rosa\"))\n\
+             mostrar (reemplazar(\"gato preto\", \"preto\", \"rosa\"))\n\
+             show (join(split(\"a,b\", \",\"), \"-\"))\n\
+             show (sqrt(144))\n\
+             mostrar (raiz(144))\n\
+             show (type(5))",
+        );
+        assert_eq!(
+            saida,
+            vec!["3", "2", "OI", "gato rosa", "gato rosa", "a-b", "12", "12", "numero"]
+        );
+    }
+
+    #[test]
+    fn tentar_e_perguntar_em_ingles() {
+        let saida = rodar_com_respostas(
+            "try\n\
+               throw (\"deu ruim\")\n\
+             catch \"erro\"\n\
+               show (\"peguei: \" + erro)\n\
+             end\n\
+             the \"name\" is equal to (ask(\"Your name?\"))\n\
+             show (\"Oi, \" + name + \"!\")",
+            &["Andrew"],
+        );
+        assert_eq!(saida, vec!["peguei: deu ruim", "Oi, Andrew!"]);
+    }
+
+    #[test]
+    fn nome_entre_aspas_nunca_e_traduzido() {
+        // Caixinha chamada "the", "show" e "si": o nome fica do jeitinho.
+        let saida = rodar(
+            "a \"the\" eh igual a (7)\n\
+             a \"show\" eh igual a (8)\n\
+             a \"si\" eh igual a (9)\n\
+             mostrar (the)\n\
+             mostrar (show)\n\
+             mostrar (si)\n\
+             mostrar ((\"the show si\"))",
+        );
+        assert_eq!(saida, vec!["7", "8", "9", "the show si"]);
+    }
+
 }

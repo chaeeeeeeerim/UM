@@ -29,10 +29,15 @@ My Dear Diary e esta é a versão aberta, em Rust, pra terminal e Termux.
    E as fichinhas vazias: `a "legal" existe`, `a "chata" existe`,
    `se "chata" então "legal" fim`, `mostrar (chata)` responde `chata { }`.
 
-3. **Português simples sempre.** Sintaxe, mensagens de erro, documentação
-   e comentários em português que uma pessoa que nunca programou entende.
-   Erro sempre com **número da linha** e, quando der, uma **dica** de como
-   consertar. Nada de jargão sem explicar.
+3. **Português simples sempre, e português é a língua principal.**
+   Sintaxe, mensagens de erro, documentação e comentários em português que
+   uma pessoa que nunca programou entende. Erro sempre com **número da
+   linha** e, quando der, uma **dica** de como consertar. Nada de jargão
+   sem explicar. Inglês e espanhol são **apelidos** (aliases) das palavras
+   em português — nunca o contrário, e resposta/erro continuam em
+   português. O exemplo do Andrew em inglês também é sagrado:
+   `the "chaerin" is equal a (5)` funciona (com "is equal **a**", do
+   jeitinho que ele escreveu, e com "is equal to").
 
 4. **Nada de função falsa.** Só documenta o que funciona de verdade e tem
    teste. O que não existe vai pro roteiro (roadmap) do README, dito com
@@ -60,6 +65,15 @@ My Dear Diary e esta é a versão aberta, em Rust, pra terminal e Termux.
 
 1. Teste em `src/main.rs` (módulo `testes`) ou em `tests/integracao.rs`
    cobrindo o comportamento novo — incluindo o caso de erro, se tiver.
+   **Palavra nova da linguagem nasce nas três línguas**: português
+   (principal), inglês e espanhol, com teste pras três e entrada na
+   tabelinha da seção 15 do dicionary.md. Apelido é resolvido pelo
+   **contexto no parser**, nunca traduzindo texto: nome entre aspas e
+   conteúdo de texto **nunca** são traduzidos (caixinha chamada `"the"`,
+   `"show"` ou `"si"` tem que continuar funcionando — tem teste). Cuidado
+   com ambiguidades: `si` (se/sim), `si no` (senão/se não), `o`/`y`
+   (ou/e em espanhol), `no` (não/falso). Francês ainda não entrou porque
+   `si`/`fin`/`non`/`a` confundiriam com PT/ES.
 2. Entrada no **dicionary.md** (com esse nome mesmo, é o nome que o
    Andrew pediu), explicando do jeito mais simples possível, com
    exemplinho rodável. Toda palavra da linguagem tem que estar no

@@ -3,7 +3,9 @@
 Esse é o dicionário da UM. Ele explica **todas** as palavras da linguagem,
 uma por uma, do jeito mais simples possível, com um exemplinho pra cada
 coisa. Foi escrito pra quem nunca programou na vida — se você sabe ler
-português, você sabe programar em UM.
+português, você sabe programar em UM. E ela também entende **inglês e
+espanhol** (seção 15) — português é a língua principal, as outras são
+apelidos das mesmas palavras.
 
 A ideia da UM é ser **uma conversa com o programa**: você escreve frases
 simples, ele obedece linha por linha, de cima pra baixo.
@@ -589,7 +591,107 @@ brilho = 7
 
 ---
 
-## 15. Regrinhas de ouro 🩷
+
+## 15. Outras línguas: inglês e espanhol 🌎
+
+A UM nasceu em português, e português continua sendo a língua principal
+dela. Mas ela também entende **inglês** e **espanhol** — e pode **misturar
+tudo no mesmo programa**, linha por linha. É tudo a mesma palavra, só muda
+o apelido:
+
+```um
+the "chaerin" is equal a (5)
+show (chaerin)
+```
+
+Resposta: `5`. (`is equal to` também vale — os dois jeitos funcionam.)
+
+O primeiro programa da UM nas três línguas, todos respondendo **1000**:
+
+```um
+a "fofura" eh igual a (5)
+a "chaerin" existe
+adicionar a "fofura" a "chaerin"
+mudar "fofura" a "1000"
+-- mostrar (fofura) - de (chaerin)
+
+the "cuteness" is equal to (5)
+the "chaerin_en" exists
+add the "cuteness" to the "chaerin_en"
+change "cuteness" to "1000"
+-- show (cuteness) - from (chaerin_en)
+
+la "ternura" es igual a (5)
+la "chaerin_es" existe
+añadir la "ternura" a la "chaerin_es"
+cambiar "ternura" a "1000"
+-- mostrar (ternura) - de (chaerin_es)
+```
+
+Tem um exemplo prontinho disso: `um rodar exemplos/multilingue.um`.
+
+### A tabelinha das palavras
+
+| Português (principal) | English | Español |
+| --- | --- | --- |
+| `a "x" eh igual a (5)` | `the "x" is equal to (5)` | `la "x" es igual a (5)` |
+| `a "x" existe` | `the "x" exists` | `la "x" existe` |
+| `adicionar a "x" a "ficha"` | `add the "x" to the "ficha"` | `añadir la "x" a la "ficha"` |
+| `mudar "x" a "9"` | `change "x" to "9"` | `cambiar "x" a "9"` |
+| `mostrar (x)` | `show (x)` | `mostrar (x)` |
+| `(campo) - de (ficha)` | `(campo) - from (ficha)` | `(campo) - de (ficha)` |
+| `se ... então ... senão ... fim` | `if ... then ... else ... end` | `si ... entonces ... si no ... fin` |
+| `senão se` | `else if` | `si no si` (ou `sino`) |
+| `enquanto` | `while` | `mientras` |
+| `repetir (3) vezes` | `repeat (3) times` | `repetir (3) veces` |
+| `para cada "i" em "lista"` | `for each "i" in "lista"` | `para cada "i" en "lista"` |
+| `magia` / `devolver` | `magic` / `return` | `magia` / `devolver` |
+| `tentar` / `pegar` | `try` / `catch` | `intentar` / `atrapar` (ou `capturar`) |
+| `perguntar(...)` | `ask(...)` | `preguntar(...)` |
+| `usar "discord"` | `use "discord"` | `usar "discord"` |
+| `sim` / `nao` / `nada` | `yes` / `true`, `no` / `false`, `nothing` / `none` | `sí` / `verdadero`, `no` / `falso`, `nada` |
+| `e` / `ou` / `nao` | `and` / `or` / `not` | `y` / `o` / `no` |
+| `maior que` / `menor que` | `greater than` / `less than` | `mayor que` / `menor que` |
+| `diferente de` | `different from` | `diferente de` |
+| `parar` / `continuar` | `stop` / `break`, `continue` | `parar` / `continuar` |
+| `dar erro (...)` | `throw (...)` | `dar error (...)` |
+
+As utilidades prontas também têm apelidos: `tamanho` = `size` = `tamaño`,
+`maiusculo` = `uppercase`, `trocar` = `replace` = `reemplazar`,
+`separar` = `split`, `juntar` = `join` = `unir`, `raiz` = `sqrt`,
+`ordenar` = `sort`, `hoje` = `today` = `hoy`, `ler_arquivo` = `read_file`
+= `leer_archivo`... e as magias das bibliotecas também:
+`discord_send` = `discord_enviar`, `database_get` = `banco_pegar`.
+
+Na conversa interativa: `ajuda` = `help` = `ayuda`,
+`caixinhas` = `boxes` = `cajitas`, `sair` = `exit` = `salir`.
+E no terminal: `um run`, `um check`, `um new` (e `um ejecutar`,
+`um comprobar`, `um nuevo`) funcionam igual aos comandos em português.
+
+### Regrinhas das outras línguas
+
+1. **Nome entre aspas nunca é traduzido.** Uma caixinha chamada `"the"`,
+   `"show"` ou `"si"` continua chamando exatamente isso:
+   `a "the" eh igual a (7)` e `mostrar (the)` responde `7`. Texto entre
+   aspas também fica do jeitinho que você escreveu.
+2. **`si` sozinho é "sim"** em espanhol (`mostrar (si)` responde `sim`),
+   mas no começo de um comando ele é o "se": `si (x es mayor que 5)
+   entonces ... fin`. A UM decide pelo lugar da palavra na frase.
+3. **`si no` é o "senão"** — mas `si no (condição) entonces` continua
+   sendo "se não condição". A UM olha o que vem depois pra decidir.
+4. **As respostas e os erros continuam em português**, porque português
+   é a língua principal: `show (yes)` responde `sim`, e se der erro a
+   mensagem vem em português com a linha e a dica, igual sempre.
+5. Acentos continuam opcionais nas três línguas: `añadir` ou `anadir`,
+   `sí` ou `si`, `tamaño` ou `tamano`.
+
+Francês ainda não entrou: várias palavrinhas dele (`si`, `fin`, `non`,
+`a`) iam confundir com português/espanhol. Quando entrar, entra sem
+quebrar nada do que já funciona.
+
+---
+
+## 16. Regrinhas de ouro 🩷
 
 1. **Nome entre aspas, valor entre parênteses** pra criar:
    `a "fofura" eh igual a (5)`.
@@ -598,7 +700,7 @@ brilho = 7
    e na lista do `para cada`/`adicionar em`, onde pode ser o **nome** da
    caixinha: `se "chata" então ... fim`.
 4. Todo bloco (`se`, `enquanto`, `repetir`, `para cada`, `magia`,
-   `tentar`) termina com **`fim`**.
+   `tentar`) termina com **`fim`** (`end` e `fin` também valem).
 5. Lista conta a partir do **1**.
 6. `adicionar a "x" a "ficha"` **liga**, não copia.
 7. Token e senha **nunca** vão escritos no programa: usa `ambiente("...")`.

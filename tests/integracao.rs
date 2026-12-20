@@ -104,3 +104,20 @@ fn novo_cria_programa_que_roda() {
     let (_, _, ok) = rodar_com_entrada(&["novo", nome.to_str().unwrap()], "");
     assert!(!ok);
 }
+
+#[test]
+fn exemplo_multilingue_da_1000_nas_tres_linguas() {
+    let (saida, _, ok) = rodar_com_entrada(&["rodar", "exemplos/multilingue.um"], "");
+    assert!(ok);
+    let linhas: Vec<&str> = saida.lines().collect();
+    assert_eq!(
+        linhas,
+        vec![
+            "1000",
+            "1000",
+            "1000",
+            "brilho em ingles: 7",
+            "brillo en espanol: 7"
+        ]
+    );
+}

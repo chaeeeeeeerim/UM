@@ -22,6 +22,21 @@ dentro da fichinha `chaerin` (não faz cópia), então quando a fofura muda, a
 chaerin enxerga o valor novo. Esse é o primeiro programa da UM, e ele
 funciona pra sempre: tem teste garantindo.
 
+E a UM também entende **inglês e espanhol** — português é a língua
+principal, as outras são apelidos das mesmas palavras, e dá pra misturar
+tudo no mesmo programa:
+
+```um
+the "chaerin" is equal a (5)
+la "chaerin" es igual a (5)
+show (chaerin)
+```
+
+Nome entre aspas nunca é traduzido, e as respostas e erros continuam em
+português. A tabelinha completa tá na seção 15 do
+[dicionary.md](dicionary.md), e tem exemplo rodável:
+`um rodar exemplos/multilingue.um`.
+
 ## Instalar no Termux (Android) 📱
 
 Abre o Termux e cola um comando de cada vez:
@@ -108,6 +123,7 @@ E tem exemplos prontos na pasta [`exemplos/`](exemplos/):
 | `banco-de-dados.um` | Guarda dados num arquivo JSON que fica pra depois |
 | `jogo-do-numero.um` | Joguinho de adivinhar o número |
 | `discord.um` | Manda mensagem no Discord (precisa do seu bot) |
+| `multilingue.um` | O mesmo programa em português, inglês e espanhol (1000 nas três) |
 
 ## O que já funciona ✅
 
@@ -115,6 +131,9 @@ E tem exemplos prontos na pasta [`exemplos/`](exemplos/):
   textos, números, `sim`/`nao`, `nada`, **listas** e **mapas/JSON**
 - Contas, comparações e lógica com palavras: `maior que`, `eh igual a`,
   `e`, `ou`, `nao`
+- **Inglês e espanhol** como apelidos de todas as palavras (português é a
+  língua principal): `the "x" is equal to (5)`, `la "x" es igual a (5)`,
+  `if/else/end`, `si/si no/fin`, utilidades com apelidos (`size`, `tamaño`)
 - Decisões (`se`/`senão se`/`senão`), repetições (`enquanto`, `repetir`,
   `para cada`), **magias** com ingredientes, `devolver` e recursão
 - `tentar`/`pegar` pra lidar com erros, `perguntar` pra conversar
