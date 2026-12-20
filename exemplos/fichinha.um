@@ -1,4 +1,4 @@
--- Fichinhas guardam varias caixinhas ligadas dentro delas.
+-- Fichinhas contêm caixinhas vinculadas.
 
 a "nome" eh igual a ("chaerin")
 a "fofura" eh igual a (1000)

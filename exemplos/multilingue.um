@@ -1,30 +1,30 @@
-# A UM entende portugues (a lingua principal), ingles e espanhol —
-# e pode misturar tudo no mesmo programa. 🩷
+# A UM reconhece português (idioma principal), inglês e espanhol,
+# que podem ser combinados em um mesmo programa.
 # The UM understands Portuguese (the main language), English and Spanish.
 # La UM entiende portugues (la lengua principal), ingles y espanol.
 
-# Portugues:
+# Português:
 a "fofura" eh igual a (5)
 a "chaerin" existe
 adicionar a "fofura" a "chaerin"
 mudar "fofura" a "1000"
 -- mostrar (fofura) - de (chaerin)
 
-# English (is equal a tambem vale, do jeitinho que o Andrew escreveu):
+# English (a forma "is equal a", conforme escrita por Andrew, também é aceita):
 the "cuteness" is equal a (5)
 the "chaerin_en" exists
 add the "cuteness" to the "chaerin_en"
 change "cuteness" to "1000"
 -- show (cuteness) - from (chaerin_en)
 
-# Espanol:
+# Español:
 la "ternura" es igual a (5)
 la "chaerin_es" existe
 añadir la "ternura" a la "chaerin_es"
 cambiar "ternura" a "1000"
 -- mostrar (ternura) - de (chaerin_es)
 
-# Misturando tudo:
+# Combinação dos idiomas:
 a "brilho" eh igual a (7)
 if (brilho is greater than 5) then
   show ("brilho em ingles: " + texto(brilho))

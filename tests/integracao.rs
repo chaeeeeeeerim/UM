@@ -1,4 +1,4 @@
-//! Testes de integração: rodam o binário `um` de verdade, igual uma pessoa.
+//! Testes de integração do executável `um`.
 
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -9,18 +9,18 @@ fn um() -> Command {
 
 fn rodar_com_entrada(args: &[&str], entrada: &str) -> (String, String, bool) {
     let mut filho = um()
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("nao consegui abrir o um");
+.args(args)
+.stdin(Stdio::piped())
+.stdout(Stdio::piped())
+.stderr(Stdio::piped())
+.spawn()
+.expect("não foi possível executar o um");
     filho
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(entrada.as_bytes())
-        .unwrap();
+.stdin
+.take()
+.unwrap()
+.write_all(entrada.as_bytes())
+.unwrap();
     let saida = filho.wait_with_output().unwrap();
     (
         String::from_utf8_lossy(&saida.stdout).to_string(),
@@ -53,10 +53,10 @@ fn exemplo_magia_fatorial_120() {
 
 #[test]
 fn verificar_discord_sem_token() {
-    // Só confere a escrita: não manda nada e não precisa de token.
+    // Verifica somente a sintaxe, sem enviar mensagens e sem requerer token.
     let (saida, _, ok) = rodar_com_entrada(&["verificar", "exemplos/discord.um"], "");
     assert!(ok);
-    assert!(saida.contains("Tudo certo!"), "{}", saida);
+    assert!(saida.contains("Verificação concluída:"), "{}", saida);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn conversa_interativa_lembra_das_caixinhas() {
 }
 
 #[test]
-fn erro_mostra_linha_e_dica() {
+fn erro_mostra_linha_e_orientacao() {
     let pasta = std::env::temp_dir().join("um-teste-erro");
     std::fs::create_dir_all(&pasta).unwrap();
     let arquivo = pasta.join("errado.um");
@@ -80,7 +80,7 @@ fn erro_mostra_linha_e_dica() {
     let (_, erro, ok) = rodar_com_entrada(&["rodar", arquivo.to_str().unwrap()], "");
     assert!(!ok);
     assert!(erro.contains("linha 2"), "{}", erro);
-    assert!(erro.contains("Dica:"), "{}", erro);
+    assert!(erro.contains("Orientação:"), "{}", erro);
 }
 
 #[test]
@@ -100,7 +100,7 @@ fn novo_cria_programa_que_roda() {
     assert!(ok);
     assert!(saida.contains("1000"), "{}", saida);
     assert!(saida.contains("Oi, Andrew!"), "{}", saida);
-    // Não apaga programa que já existe
+    // Não substitui programa já existente.
     let (_, _, ok) = rodar_com_entrada(&["novo", nome.to_str().unwrap()], "");
     assert!(!ok);
 }

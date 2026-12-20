@@ -1,4 +1,4 @@
--- Listas: uma fila de coisas, contando a partir do 1.
+-- Listas: sequências de valores indexadas a partir de 1.
 
 a "frutas" eh igual a (["maca", "banana", "uva"])
 adicionar ("morango") em "frutas"

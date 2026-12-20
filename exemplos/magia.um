@@ -1,5 +1,5 @@
--- Magias sao receitas: voce ensina uma vez e usa quantas vezes quiser.
--- Uma magia pode chamar ela mesma (isso se chama recursao).
+-- Magias são funções definidas uma única vez e reutilizáveis.
+-- Uma magia pode chamar a si mesma; esse recurso denomina-se recursão.
 
 magia fatorial("numero")
   se (numero menor ou igual a 1) então
@@ -9,7 +9,7 @@ magia fatorial("numero")
 fim
 
 magia elogiar("nome")
-  devolver ("Voce eh incrivel, " + nome + "! ✨")
+  devolver ("Voce eh incrivel, " + nome + "! ")
 fim
 
 mostrar (fatorial(5))

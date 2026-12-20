@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
-# Instalador da Universal Magical (.um) 🩷
-# Funciona no Termux (Android) e em qualquer terminal Linux.
+# Instalador da University M+ (UM)
+# Compatível com o Termux (Android) e com terminais Linux.
 #
-# O jeito normal é LEVE: baixa o programa já pronto (menos de 1 MB),
-# confere a assinatura (sha256) e instala. Não precisa do Rust —
-# compilar no aparelho pediria uns 621 MB, e ninguém merece isso.
+# O procedimento padrão é leve: obtém o executável pronto (menos de 1 MB),
+# verifica a assinatura SHA-256 e realiza a instalação. O Rust não é
+# necessário; a compilação no aparelho requeria aproximadamente 621 MB.
 #
-#   bash install.sh               instala a UM (baixa o pronto)
-#   bash install.sh --compilar    compila do código-fonte (precisa do Rust)
-#   bash install.sh --desinstalar tira a UM do aparelho
+#   bash install.sh               instala a UM a partir do executável pronto
+#   bash install.sh --compilar    compila a partir do código-fonte (requer Rust)
+#   bash install.sh --desinstalar remove a UM do aparelho
 #
-# Pra instalar numa pasta específica (teste): UM_PREFIX=/tmp/um-teste bash install.sh
-# Pra testar com um binário local:            UM_BIN_LOCAL=/caminho/do/um bash install.sh
+# Para instalar em um diretório específico (teste): UM_PREFIX=/tmp/um-teste bash install.sh
+# Para testar com um executável local:          UM_BIN_LOCAL=/caminho/do/um bash install.sh
 set -e
 
 cd "$(dirname "$0")"
 
-VERSAO="0.2.0"
+VERSAO="0.3.0"
 BASE_RELEASE="https://github.com/chaeeeeeeerim/UM/releases/download/v$VERSAO"
 
-# Assinaturas (sha256) dos programas prontos da release v0.2.0.
-# Se baixar qualquer outra coisa, a instalação para e avisa.
-SHA_TERMUX_AARCH64="062eace612085d6b72818f8cb74e3dc59a3f3db7d9844c465e6ef6163f23bdd7"
-SHA_LINUX_X86_64="0b113e69a0abf3d5e48da3da4532ce64dfa5ef458a834f53e6e1476bdb07d3b0"
+# Assinaturas SHA-256 dos executáveis da release v0.3.0.
+# Se o arquivo obtido for diferente do esperado, a instalação é interrompida.
+SHA_TERMUX_AARCH64="346603053110a47832c243fc7f3e97c651f031c130a01e7d05366daa5e5644c4"
+SHA_LINUX_X86_64="171bb685b9141305dd6bb730a543bf4927771d70e4d606d8df9deb0ddc205cbd"
 
 # --- onde instalar -------------------------------------------------------
 EH_TERMUX=""
 if [ -n "$UM_PREFIX" ]; then
   PREFIXO="$UM_PREFIX"
-  # mesmo instalando numa pasta de teste, se estamos no Termux, avisa
+  # Mesmo em diretório de teste, detecta a execução no Termux.
   case "${PREFIX:-}" in *com.termux*) EH_TERMUX=1;; esac
 elif [ -n "${PREFIX:-}" ] && case "$PREFIX" in *com.termux*) true;; *) false;; esac; then
-  # Termux: $PREFIX já está no PATH, então o comando `um` funciona na hora
+  # Termux: $PREFIX já consta no PATH; o comando `um` fica disponível de imediato.
   PREFIXO="$PREFIX"
   EH_TERMUX=1
 else
@@ -47,19 +47,19 @@ for arg in "$@"; do
     --desinstalar)
       rm -f "$PASTA_BIN/um"
       rm -rf "$PREFIXO/share/um"
-      echo "Pronto, tirei a Universal Magical daqui. Tchau! 🩷"
+      echo "University M+ desinstalada."
       exit 0
-      ;;
-    --compilar) COMPILAR=1 ;;
+;;
+    --compilar) COMPILAR=1;;
     *)
-      echo "Não conheço a opção: $arg"
-      echo "Usa: bash install.sh [--compilar|--desinstalar]"
+      echo "Erro: opção não reconhecida: $arg"
+      echo "Utilização: bash install.sh [--compilar|--desinstalar]"
       exit 1
-      ;;
+;;
   esac
 done
 
-echo "Instalando a Universal Magical (.um) 🩷"
+echo "Instalando a University M+ (UM)..."
 
 # --- conferir assinatura ---------------------------------------------------
 confere_sha() {
@@ -69,7 +69,7 @@ confere_sha() {
   elif command -v shasum >/dev/null 2>&1; then
     echo "$2  $1" | shasum -a 256 -c - >/dev/null 2>&1
   else
-    echo "Aviso: não achei sha256sum pra conferir a assinatura."
+    echo "Aviso: sha256sum não localizado; a assinatura não pôde ser verificada."
     return 0
   fi
 }
@@ -81,20 +81,20 @@ instala_compilando() {
   fi
   if ! command -v cargo >/dev/null 2>&1; then
     echo ""
-    echo "Pra compilar, a UM precisa do Rust (cargo), que não está aqui."
+    echo "Para compilar, é necessário o Rust (cargo), que não está instalado."
     if [ -n "$EH_TERMUX" ]; then
-      echo "No Termux ele é grandão: uns 132 MB de download e 621 MB de espaço."
-      echo "Se couber e você quiser mesmo compilar:"
+      echo "No Termux, o Rust requer aproximadamente 132 MB de download e 621 MB de espaço."
+      echo "Se houver espaço disponível e a compilação for desejada:"
       echo "  pkg install rust"
       echo "  bash install.sh --compilar"
     else
-      echo "Instala o Rust assim:"
+      echo "Instale o Rust com o comando:"
       echo "  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-      echo "Depois roda: bash install.sh --compilar"
+      echo "Em seguida, execute: bash install.sh --compilar"
     fi
     exit 1
   fi
-  echo "Compilando do código-fonte (pode demorar um pouquinho)..."
+  echo "Compilando a partir do código-fonte. O processo pode levar algum tempo..."
   cargo build --release
   mkdir -p "$PASTA_BIN" "$PASTA_LIBS"
   cp target/release/um "$PASTA_BIN/um"
@@ -110,55 +110,55 @@ instala_baixando() {
     aarch64|arm64)
       ARQ="um-v$VERSAO-termux-aarch64"
       SHA_ESPERADO="$SHA_TERMUX_AARCH64"
-      ;;
+;;
     x86_64|amd64)
       ARQ="um-v$VERSAO-linux-x86_64"
       SHA_ESPERADO="$SHA_LINUX_X86_64"
-      ;;
+;;
     *)
-      echo "Não tenho programa pronto pra esta arquitetura: $(uname -m)"
+      echo "Erro: não há executável pronto para esta arquitetura: $(uname -m)"
       return 1
-      ;;
+;;
   esac
 
   TMP_BIN="$(mktemp)"
   trap 'rm -f "$TMP_BIN"' EXIT
 
   if [ -n "${UM_BIN_LOCAL:-}" ]; then
-    echo "Usando o binário local de teste: $UM_BIN_LOCAL"
+    echo "Utilizando o executável local de teste: $UM_BIN_LOCAL"
     cp "$UM_BIN_LOCAL" "$TMP_BIN"
   else
     if ! command -v curl >/dev/null 2>&1; then
       if [ -n "$EH_TERMUX" ]; then
-        echo "Instalando o curl no Termux (pequenininho)..."
+        echo "Instalando o curl no Termux..."
         pkg install -y curl
       else
-        echo "Preciso do curl pra baixar o programa pronto."
+        echo "Erro: o curl é necessário para obter o executável pronto."
         return 1
       fi
     fi
-    echo "Baixando o programa pronto ($ARQ, menos de 1 MB)..."
+    echo "Obtendo o executável pronto ($ARQ, menos de 1 MB)..."
     if ! curl -fL --progress-bar -o "$TMP_BIN" "$BASE_RELEASE/$ARQ"; then
-      echo "O download não deu certo."
+      echo "Erro: o download não foi concluído."
       return 1
     fi
   fi
 
   if ! confere_sha "$TMP_BIN" "$SHA_ESPERADO"; then
-    echo "A assinatura (sha256) do arquivo baixado não confere!"
-    echo "Não vou instalar um arquivo diferente do esperado."
+    echo "Erro: a assinatura SHA-256 do arquivo obtido não confere."
+    echo "A instalação foi interrompida por segurança."
     return 1
   fi
-  echo "Assinatura conferida ✓"
+  echo "Assinatura SHA-256 verificada."
 
   mkdir -p "$PASTA_BIN" "$PASTA_LIBS"
   cp "$TMP_BIN" "$PASTA_BIN/um"
   chmod +x "$PASTA_BIN/um"
   cp bibliotecas/*.um "$PASTA_LIBS/"
 
-  # testa se o programa roda neste aparelho de verdade
+  # Verifica se o executável funciona neste aparelho.
   if ! "$PASTA_BIN/um" --versao >/dev/null 2>&1; then
-    echo "O programa pronto não rodou neste aparelho."
+    echo "Erro: o executável pronto não funcionou neste aparelho."
     rm -f "$PASTA_BIN/um"
     return 1
   fi
@@ -170,40 +170,40 @@ if [ -n "$COMPILAR" ]; then
   instala_compilando
 elif ! instala_baixando; then
   echo ""
-  echo "O caminho leve não deu certo por aqui, então vou tentar compilar"
-  echo "do código-fonte. (No Termux isso precisa do Rust, que ocupa uns"
-  echo "621 MB — se não couber, me avisa que a gente resolve de outro jeito.)"
+  echo "O procedimento leve não foi concluído; será tentada a compilação"
+  echo "a partir do código-fonte. No Termux, isso requer o Rust, que ocupa"
+  echo "aproximadamente 621 MB de espaço em disco."
   instala_compilando
 fi
 
 if ! command -v curl >/dev/null 2>&1; then
   echo ""
-  echo "Aviso: sem o curl, as partes de internet (Discord, Telegram, buscar)"
-  echo "não funcionam. O resto da linguagem funciona normalmente."
+  echo "Aviso: sem o curl, as funcionalidades de internet (Discord, Telegram, buscar)"
+  echo "não estarão disponíveis. As demais funcionalidades permanecem operacionais."
   if [ -n "$EH_TERMUX" ]; then
-    echo "Pra instalar: pkg install curl"
+    echo "Para instalá-lo: pkg install curl"
   fi
 fi
 
 echo ""
-echo "Pronto! A Universal Magical foi instalada. ✦"
+echo "University M+ instalada com sucesso."
 echo "  comando:     $PASTA_BIN/um"
 echo "  bibliotecas: $PASTA_LIBS"
 echo ""
 
 case ":$PATH:" in
   *":$PASTA_BIN:"*)
-    echo "Testa agora:"
+    echo "Comandos de verificação:"
     echo "  um --ajuda"
     echo "  um rodar exemplos/fofura.um"
-    echo "  um            (conversa com a UM)"
-    ;;
+    echo "  um            (terminal interativo)"
+;;
   *)
-    echo "Falta um passinho: a pasta $PASTA_BIN não está no seu PATH."
-    echo "Adiciona essa linha no fim do arquivo ~/.bashrc (ou ~/.zshrc):"
+    echo "Etapa adicional necessária: o diretório $PASTA_BIN não consta no PATH."
+    echo "Adicione a linha a seguir ao final do arquivo ~/.bashrc (ou ~/.zshrc):"
     echo ""
     echo "  export PATH=\"$PASTA_BIN:\$PATH\""
     echo ""
-    echo "Depois fecha e abre o terminal de novo e testa: um --ajuda"
-    ;;
+    echo "Em seguida, reinicie o terminal e execute: um --ajuda"
+;;
 esac

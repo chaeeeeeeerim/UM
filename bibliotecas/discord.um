@@ -1,29 +1,28 @@
--- Biblioteca Discord da Universal Magical 🩷
+-- Biblioteca Discord da University M+ (UM) (UM)
 --
--- Como usar:
+-- Utilização:
 --   usar "discord"
 --   discord_enviar("123456789", "Oi, mundo!")
 --   a "mensagens" eh igual a (discord_ler("123456789", 5))
 --
--- O numero entre aspas eh o ID do canal (no Discord: Configuracoes >
--- Avancado > Modo desenvolvedor, depois botao direito no canal >
--- Copiar ID do canal).
+-- O número entre aspas é o identificador do canal (no Discord:
+-- Configurações, Avançado, Modo desenvolvedor; em seguida, botão direito
+-- no canal, Copiar ID do canal).
 --
--- O token do bot NUNCA vai escrito no programa. Ele fica numa variavel
--- de ambiente chamada DISCORD_TOKEN:
+-- O token do bot nunca deve constar no programa. Ele deve ser fornecido
+-- pela variável de ambiente DISCORD_TOKEN:
 --   Termux/Linux:  export DISCORD_TOKEN="seu-token-aqui"
 --   Windows:       $env:DISCORD_TOKEN="seu-token-aqui"
 --
--- O que funciona hoje: enviar mensagem, ler as ultimas mensagens de um
--- canal e apagar uma mensagem, tudo pela API REST do Discord.
--- O que ainda NAO funciona: ficar online ouvindo eventos em tempo real
--- (gateway/websocket) e responder na hora que alguem fala. Isso esta
--- no roteiro (roadmap) do README.
+-- Funcionalidades disponíveis: envio de mensagens, leitura das mensagens
+-- recentes de um canal e exclusão de mensagens, por meio da API REST do
+-- Discord. O suporte em tempo real por gateway/WebSocket ainda não está
+-- disponível e consta no roteiro de desenvolvimento do README.
 
 magia discord_token()
   a "token" eh igual a (ambiente("DISCORD_TOKEN"))
   se (token eh igual a nada) então
-    dar erro ("Falta o token do Discord. Coloca ele na variavel de ambiente DISCORD_TOKEN (nunca escreve o token no programa!).")
+    dar erro ("Token do Discord não informado. Defina a variável de ambiente DISCORD_TOKEN; o token nunca deve constar no programa.")
   fim
   devolver (token)
 fim
@@ -39,7 +38,7 @@ magia discord_conferir("resposta")
   devolver (sim)
 fim
 
--- Manda uma mensagem pra um canal. Devolve a mensagem criada (um mapa).
+-- Envia uma mensagem a um canal e retorna a mensagem criada, como mapa.
 magia discord_enviar("canal", "mensagem")
   a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages")
   a "resposta" eh igual a (internet_requisicao("POST", endereco, {"content": mensagem}, discord_cabecalhos()))
@@ -47,7 +46,7 @@ magia discord_enviar("canal", "mensagem")
   devolver (virar_mapa((corpo) - de (resposta)))
 fim
 
--- Le as ultimas mensagens de um canal. Devolve uma lista de mapas.
+-- Lê as mensagens recentes de um canal e retorna uma lista de mapas.
 magia discord_ler("canal", "quantidade")
   a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages?limit=" + texto(quantidade))
   a "resposta" eh igual a (internet_requisicao("GET", endereco, nada, discord_cabecalhos()))
@@ -55,7 +54,7 @@ magia discord_ler("canal", "quantidade")
   devolver (virar_mapa((corpo) - de (resposta)))
 fim
 
--- Apaga uma mensagem de um canal.
+-- Exclui uma mensagem de um canal.
 magia discord_apagar("canal", "mensagem_id")
   a "endereco" eh igual a ("https://discord.com/api/v10/channels/" + texto(canal) + "/messages/" + texto(mensagem_id))
   a "resposta" eh igual a (internet_requisicao("DELETE", endereco, nada, discord_cabecalhos()))

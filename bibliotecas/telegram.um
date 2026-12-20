@@ -1,23 +1,23 @@
--- Biblioteca Telegram da Universal Magical 🩷
+-- Biblioteca Telegram da University M+ (UM) (UM)
 --
--- Como usar:
+-- Utilização:
 --   usar "telegram"
 --   telegram_enviar("123456789", "Oi, mundo!")
 --
--- O primeiro numero eh o ID da conversa (chat). Pra descobrir o seu,
--- manda uma mensagem pro seu bot e usa telegram_ler() pra ver as
--- conversas que chegaram.
+-- O primeiro número é o identificador da conversa. Para identificá-lo,
+-- envie uma mensagem ao bot e utilize telegram_ler() para consultar as
+-- conversas recebidas.
 --
--- O token do bot NUNCA vai escrito no programa. Ele fica numa variavel
--- de ambiente chamada TELEGRAM_TOKEN:
+-- O token do bot nunca deve constar no programa. Ele deve ser fornecido
+-- pela variável de ambiente TELEGRAM_TOKEN:
 --   Termux/Linux:  export TELEGRAM_TOKEN="seu-token-aqui"
 --   Windows:       $env:TELEGRAM_TOKEN="seu-token-aqui"
--- (O token vem do @BotFather, quando voce cria o bot.)
+-- O token é obtido por meio do @BotFather, na criação do bot.
 
 magia telegram_token()
   a "token" eh igual a (ambiente("TELEGRAM_TOKEN"))
   se (token eh igual a nada) então
-    dar erro ("Falta o token do Telegram. Coloca ele na variavel de ambiente TELEGRAM_TOKEN (nunca escreve o token no programa!).")
+    dar erro ("Token do Telegram não informado. Defina a variável de ambiente TELEGRAM_TOKEN; o token nunca deve constar no programa.")
   fim
   devolver (token)
 fim
@@ -29,7 +29,7 @@ magia telegram_conferir("resposta")
   devolver (sim)
 fim
 
--- Manda uma mensagem pra uma conversa.
+-- Envia uma mensagem a uma conversa.
 magia telegram_enviar("conversa", "mensagem")
   a "endereco" eh igual a ("https://api.telegram.org/bot" + telegram_token() + "/sendMessage")
   a "cabecalhos" eh igual a ({"Content-Type": "application/json"})
@@ -38,7 +38,7 @@ magia telegram_enviar("conversa", "mensagem")
   devolver (virar_mapa((corpo) - de (resposta)))
 fim
 
--- Le as ultimas conversas que chegaram pro bot.
+-- Lê as conversas recentes recebidas pelo bot.
 magia telegram_ler()
   a "endereco" eh igual a ("https://api.telegram.org/bot" + telegram_token() + "/getUpdates")
   a "resposta" eh igual a (internet_requisicao("GET", endereco, nada, {}))

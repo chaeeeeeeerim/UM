@@ -1,14 +1,27 @@
-# agents.md — regras da casa da Universal Magical (.um) 🤖🩷
+# agents.md — Regras de manutenção da University M+ (UM)
 
-Instruções pra agentes de IA (e pessoas!) que forem manter ou melhorar a
-Universal Magical. A UM é a linguagem do Andrew: simples, poderosa,
-universal, tipo uma conversa com o programa. Ela nasceu dentro do diário
-My Dear Diary e esta é a versão aberta, em Rust, pra terminal e Termux.
+Este documento estabelece as regras obrigatórias para agentes de
+inteligência artificial e demais contribuintes responsáveis pela manutenção
+da University M+ (UM).
 
-## Regras sagradas (nunca quebrar)
+## Identidade e registro
 
-1. **O exemplo do Andrew funciona pra sempre, palavra por palavra, e
-   responde `1000`:**
+1. O nome da linguagem é **University M+**. A sigla permanece **UM**, o
+   comando permanece `um` e a extensão de arquivo permanece `.um`.
+2. A documentação, as mensagens do instalador, a ajuda da interface de
+   linha de comando e as mensagens de erro devem ser redigidas em
+   português formal, claro e profissional, sem gírias e sem emojis ou
+   símbolos decorativos em qualquer arquivo do repositório.
+3. A linguagem em si permanece acolhedora e informal: a sintaxe e os
+   conceitos — caixinha, fichinha, magia, `mostrar`, `perguntar` e os
+   demais termos estabelecidos — não devem ser alterados em razão do
+   registro formal da documentação. Os exemplos de código podem manter
+   textos amigáveis.
+
+## Regras fundamentais
+
+1. **O programa de referência de Andrew deve funcionar permanentemente,
+   sem alteração de sintaxe, e produzir a saída `1000`:**
 
    ```um
    a "fofura" eh igual a (5)
@@ -18,142 +31,161 @@ My Dear Diary e esta é a versão aberta, em Rust, pra terminal e Termux.
    -- mostrar (fofura) - de (chaerin)
    ```
 
-   A semântica é: `adicionar` **liga** a caixinha dentro da fichinha
-   (mesma célula, não cópia), então `mudar` depois é enxergado pela
-   fichinha. Tem teste pra isso (`exemplo_do_andrew_da_1000` e
-   `adicionar_liga_nao_copia`). Se um teste desses falhar, a mudança está
-   errada — não o teste.
+   A semântica é a seguinte: `adicionar` vincula a caixinha à fichinha,
+   utilizando a mesma célula, sem criar cópia. Consequentemente, uma
+   alteração posterior por meio de `mudar` é visível através da fichinha.
+   Os testes `exemplo_do_andrew_da_1000` e `adicionar_liga_nao_copia`
+   protegem esse comportamento. Se um desses testes falhar, a alteração
+   proposta está incorreta.
 
-2. **A lição 1 também:** `a "brilho" eh igual a (7)` / `mostrar (brilho)` /
-   `mudar "brilho" a "42"` / `mostrar (brilho)` responde `7` e depois `42`.
-   E as fichinhas vazias: `a "legal" existe`, `a "chata" existe`,
-   `se "chata" então "legal" fim`, `mostrar (chata)` responde `chata { }`.
+2. **Os demais programas de referência também devem ser preservados:**
+   `a "brilho" eh igual a (7)`, `mostrar (brilho)`,
+   `mudar "brilho" a "42"` e `mostrar (brilho)` produzem `7` e `42`, nessa
+   ordem. As fichinhas vazias `legal` e `chata`, com
+   `se "chata" então "legal" fim` e `mostrar (chata)`, produzem
+   `chata { }`.
 
-3. **Português simples sempre, e português é a língua principal.**
-   Sintaxe, mensagens de erro, documentação e comentários em português que
-   uma pessoa que nunca programou entende. Erro sempre com **número da
-   linha** e, quando der, uma **dica** de como consertar. Nada de jargão
-   sem explicar. Inglês e espanhol são **apelidos** (aliases) das palavras
-   em português — nunca o contrário, e resposta/erro continuam em
-   português. O exemplo do Andrew em inglês também é sagrado:
-   `the "chaerin" is equal a (5)` funciona (com "is equal **a**", do
-   jeitinho que ele escreveu, e com "is equal to").
+3. **O português é o idioma principal.** Sintaxe, mensagens de erro e
+   documentação devem ser compreensíveis para pessoas sem experiência em
+   programação. Toda mensagem de erro deve indicar o número da linha e,
+   sempre que possível, apresentar orientação de correção. Inglês e
+   espanhol são formas alternativas das palavras em português; as
+   respostas e os erros permanecem em português. O exemplo de Andrew em
+   inglês, `the "chaerin" is equal a (5)`, deve funcionar, assim como a
+   forma `is equal to`.
 
-4. **Nada de função falsa.** Só documenta o que funciona de verdade e tem
-   teste. O que não existe vai pro roteiro (roadmap) do README, dito com
-   honestidade — nunca como se já existisse. Botão/biblioteca/comando que
-   não faz nada de verdade não entra.
+4. **Nenhuma funcionalidade fictícia deve ser documentada ou incluída.**
+   Somente funcionalidades implementadas e testadas podem ser descritas
+   como disponíveis. Funcionalidades futuras devem constar exclusivamente
+   no roteiro de desenvolvimento do README.
 
-5. **Token nunca no código.** Discord, Telegram e qualquer serviço: token
-   só por variável de ambiente (`ambiente("DISCORD_TOKEN")`). Antes de
-   publicar, faz uma varredura de segredos no repositório inteiro.
+5. **Credenciais nunca devem constar no código-fonte.** Tokens do Discord,
+   do Telegram e de qualquer outro serviço devem ser obtidos somente de
+   variáveis de ambiente. Antes de qualquer publicação, deve ser realizada
+   uma verificação de segredos em todo o repositório.
 
-## Como mexer
+## Estrutura do projeto
 
-- O núcleo é **um arquivo só**: `src/main.rs` (lexer, parser,
-  interpretador, utilidades prontas, JSON, CLI e REPL), **zero crates
-  externas** — é de propósito, pra compilar leve no Termux. Não adiciona
-  dependência sem um motivo muito bom e sem registrar aqui o porquê.
-- Bibliotecas da linguagem ficam em `bibliotecas/*.um`, escritas **na
-  própria UM** sempre que der (discord, telegram, banco). Biblioteca nova
-  precisa de exemplo e de entrada no dicionary.md.
-- Exemplos ficam em `exemplos/*.um`. Exemplo que roda tem que ser testado
-  rodando; exemplo que precisa de token (discord) é conferido com
-  `um verificar`, sem token de verdade nos testes.
+- O núcleo está concentrado em `src/main.rs` (análise léxica, análise
+  sintática, interpretador, utilidades incorporadas, JSON, interface de
+  linha de comando e terminal interativo), sem crates externas. Essa
+  decisão é deliberada, para manter a compilação leve no Termux. Nenhuma
+  dependência deve ser adicionada sem justificativa relevante registrada
+  neste documento.
+- As bibliotecas da linguagem encontram-se em `bibliotecas/*.um` e devem
+  ser escritas na própria UM sempre que possível. Toda biblioteca nova
+  requer exemplo e registro no `dicionary.md`.
+- Os exemplos encontram-se em `exemplos/*.um`. Exemplos executáveis devem
+  ser testados por execução. Exemplos que requerem credenciais, como o do
+  Discord, devem ser verificados com `um verificar`, sem uso de
+  credenciais reais nos testes.
 
-## Toda mudança de sintaxe ou utilidade nova exige, junto:
+## Requisitos para alterações de sintaxe ou de utilidades
 
-1. Teste em `src/main.rs` (módulo `testes`) ou em `tests/integracao.rs`
-   cobrindo o comportamento novo — incluindo o caso de erro, se tiver.
-   **Palavra nova da linguagem nasce nas três línguas**: português
-   (principal), inglês e espanhol, com teste pras três e entrada na
-   tabelinha da seção 15 do dicionary.md. Apelido é resolvido pelo
-   **contexto no parser**, nunca traduzindo texto: nome entre aspas e
-   conteúdo de texto **nunca** são traduzidos (caixinha chamada `"the"`,
-   `"show"` ou `"si"` tem que continuar funcionando — tem teste). Cuidado
-   com ambiguidades: `si` (se/sim), `si no` (senão/se não), `o`/`y`
-   (ou/e em espanhol), `no` (não/falso). Francês ainda não entrou porque
-   `si`/`fin`/`non`/`a` confundiriam com PT/ES.
-2. Entrada no **dicionary.md** (com esse nome mesmo, é o nome que o
-   Andrew pediu), explicando do jeito mais simples possível, com
-   exemplinho rodável. Toda palavra da linguagem tem que estar no
-   dicionário; faltou palavra, é bug do dicionário.
-3. README atualizado se mudar o que "já funciona" ou o roteiro.
+Toda alteração dessa natureza exige, no mesmo conjunto de mudanças:
+
+1. Teste no módulo `testes` de `src/main.rs` ou em
+   `tests/integracao.rs`, incluindo o caso de erro quando aplicável.
+   **Toda palavra nova da linguagem deve ser criada nos três idiomas:**
+   português (principal), inglês e espanhol, com testes para os três e
+   registro na tabela da seção 15 do `dicionary.md`. As formas alternativas
+   são resolvidas pelo contexto no analisador sintático, nunca por tradução
+   de texto: nomes entre aspas e conteúdo de textos nunca devem ser
+   traduzidos. Caixinhas denominadas `"the"`, `"show"` ou `"si"` devem
+   continuar funcionando. Devem ser observadas as ambiguidades conhecidas:
+   `si`, `si no`, `o`, `y` e `no`. O francês ainda não foi incorporado,
+   pois termos como `si`, `fin`, `non` e `a` gerariam ambiguidade com o
+   português e o espanhol.
+2. Registro no **dicionary.md** (nome definido por Andrew), com explicação
+   acessível a iniciantes, em registro formal, e exemplo executável. Toda
+   palavra da linguagem deve constar no dicionário; uma omissão constitui
+   defeito da documentação.
+3. Atualização do README quando houver alteração nas funcionalidades
+   disponíveis ou no roteiro de desenvolvimento.
 
 ## Comandos de trabalho
 
 ```bash
-cargo test                 # todos os testes (unitários + integração)
-cargo build --release      # binário em target/release/um
-./target/release/um rodar exemplos/fofura.um     # tem que sair 1000
+cargo test
+cargo build --release
+./target/release/um rodar exemplos/fofura.um
 ./target/release/um verificar exemplos/discord.um
-bash -n install.sh         # confere a sintaxe do instalador
-UM_PREFIX=/tmp/um-teste bash install.sh   # instalação de teste numa pasta
+bash -n install.sh
+UM_PREFIX=/tmp/um-teste bash install.sh
 ```
 
-## Decisões de desenho (pra não desfazer sem querer)
+A execução de `exemplos/fofura.um` deve produzir `1000`.
 
-- `-- mostrar (...)` é comando com setinha de enfeite; `-- texto livre` é
-  comentário. Por isso comentário de exemplo nunca começa com
-  `-- mostrar` (usa `# mostrar`).
-- `"palavra"` entre aspas é **texto**, menos em contextos de conversa
-  (condição do `se`/`enquanto`, lista do `para cada`/`adicionar em`,
-  comando solto), onde pode ser nome de caixinha. Isso evita o bug de
-  `banco_guardar(arquivo, "visitas", visitas)` usar o valor da caixinha
-  como chave. Tem teste: `aspas_sao_texto_mas_no_se_sao_nome`.
-- Lista conta a partir do **1**.
-- `mudar "x" a "42"` vira o número 42; pra texto usa parênteses:
-  `mudar "x" para ("oi")`.
-- Internet usa o **curl do sistema** porque a std do Rust não tem TLS.
-  Isso é documentado no README e a UM avisa com clareza se o curl faltar.
-  Não fingir que é implementação própria.
-- Discord hoje é só API REST (enviar/ler/apagar). Gateway/websocket em
-  tempo real é roteiro, não está pronto — não documentar como pronto.
+## Decisões de projeto
 
-## Publicar
+- `-- mostrar (...)` é um comando; `-- texto livre` é um comentário. Por
+  essa razão, comentários de exemplo não devem começar com `-- mostrar`;
+  deve-se utilizar `# mostrar`.
+- `"palavra"` entre aspas representa texto, exceto em contextos
+  conversacionais específicos (condição de `se`/`enquanto`, lista de
+  `para cada`/`adicionar em` e comando isolado), nos quais pode representar
+  o nome de uma caixinha. O teste
+  `aspas_sao_texto_mas_no_se_sao_nome` protege essa distinção.
+- As listas são indexadas a partir de **1**.
+- `mudar "x" a "42"` produz o número 42. Para atribuir texto, deve-se
+  utilizar parênteses: `mudar "x" para ("oi")`.
+- O acesso à internet utiliza o `curl` do sistema, pois a biblioteca
+  padrão do Rust não oferece TLS. Essa limitação é documentada e o
+  interpretador deve informá-la com clareza quando o `curl` estiver
+  ausente.
+- A integração com o Discord utiliza atualmente somente a API REST
+  (envio, leitura e exclusão de mensagens). O suporte em tempo real por
+  gateway/WebSocket pertence ao roteiro de desenvolvimento e não deve ser
+  documentado como disponível.
+
+## Publicação
 
 - Repositório: `chaeeeeeeerim/UM`, branch `main`.
-- Antes de subir: `cargo test` verde, exemplos rodados, varredura de
-  segredos limpa, nada de `target/`, binário ou arquivo gerado
-  (`exemplo-banco.json` e afins) no commit.
-- Depois de subir: ler o repositório de volta (lista de arquivos e último
-  commit) pra confirmar que chegou.
-- Mensagem de commit em português simples, dizendo o que mudou pra quem
-  usa a linguagem.
+- Antes da publicação: testes aprovados, exemplos executados, verificação
+  de segredos concluída e ausência de `target/`, executáveis ou arquivos
+  gerados no conjunto de alterações.
+- Após a publicação: o repositório deve ser lido novamente (lista de
+  arquivos e commit mais recente) para confirmação.
+- As mensagens de commit devem ser redigidas em português formal e
+  descrever a alteração sob a perspectiva de quem utiliza a linguagem.
 
-## Release e instalação leve (não quebrar)
+## Releases e instalação leve
 
-- **Instalar no Termux não pode exigir o Rust.** O Rust no Termux é
-  ~132 MB de download / ~621 MB de disco e o celular do Andrew não tem
-  esse espaço sobrando. O caminho normal do `install.sh` baixa o
-  programa pronto da release do GitHub, confere o sha256 (embutido no
-  script) e instala; compilar é só com `--compilar` ou como reserva
-  quando o download falha, sempre avisando em português — e nunca
-  instalar o Rust automaticamente sem a pessoa pedir.
-- Binários da release são **estáticos (musl)**: `aarch64-unknown-linux-musl`
-  pro Termux/Android (`um-vX.Y.Z-termux-aarch64`) e
-  `x86_64-unknown-linux-musl` pro Linux (`um-vX.Y.Z-linux-x86_64`),
-  com arquivo `.sha256` do lado de cada um. Estático = sem interpretador
-  ELF nem biblioteca dinâmica, então roda no Termux sem depender do
-  bionic nem de biblioteca do aparelho.
-- Pra compilar os binários da release (sem toolchain cruzada instalada,
-  o `rust-lld` que vem com o Rust resolve):
+- **A instalação no Termux não deve exigir o Rust.** No Termux, o Rust
+  requer aproximadamente 132 MB de download e 621 MB de espaço em disco,
+  indisponível no aparelho de Andrew. O procedimento padrão do
+  `install.sh` obtém o executável pronto da release do GitHub, verifica o
+  SHA-256 incorporado ao script e realiza a instalação. A compilação é
+  restrita à opção `--compilar` ou à alternativa em caso de falha do
+  download, sempre com aviso formal em português. O Rust nunca deve ser
+  instalado automaticamente sem solicitação expressa.
+- Os executáveis de release são estáticos (musl):
+  `aarch64-unknown-linux-musl` para Termux/Android
+  (`um-vX.Y.Z-termux-aarch64`) e `x86_64-unknown-linux-musl` para Linux
+  (`um-vX.Y.Z-linux-x86_64`), cada um acompanhado de seu arquivo
+  `.sha256`. Por serem estáticos, não possuem interpretador ELF nem
+  dependências dinâmicas.
+- Procedimento de compilação dos executáveis de release:
   `rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl`
   e `RUSTFLAGS="-C linker=rust-lld" cargo build --release --target <alvo>`.
-  Conferir com `file`/`readelf` (arquitetura, estático, sem interp) e,
-  se der, rodar sob `qemu-aarch64`: `--versao`, `exemplos/fofura.um`
-  tem que sair `1000`.
-- **Release nova = atualizar junto**: `VERSAO` e os dois sha256 embutidos
-  no `install.sh`, os comandos no README e os assets da release no
-  GitHub. Depois de publicar a release, baixar o asset de volta e
-  conferir o sha256 — o `install.sh` depende dessa URL funcionando.
-- Nunca afirmar que o binário roda no celular do Andrew sem ele testar:
-  qemu/arquitetura/sha é o que a gente confere daqui; o aparelho dele é
-  a prova final.
+  A verificação deve incluir `file`/`readelf` (arquitetura, vinculação
+  estática e ausência de interpretador) e, quando possível, execução sob
+  `qemu-aarch64`, incluindo `--versao` e `exemplos/fofura.um` com saída
+  `1000`.
+- **Toda nova release exige atualização conjunta** de `VERSAO` e dos dois
+  valores SHA-256 incorporados ao `install.sh`, dos comandos no README e
+  dos arquivos da release no GitHub. Após a publicação, o arquivo deve ser
+  baixado novamente e seu SHA-256 conferido, pois o `install.sh` depende
+  dessa URL.
+- Nunca se deve afirmar que um executável funciona no aparelho de Andrew
+  sem a confirmação dele. A verificação por emulação, arquitetura e
+  assinatura é o que pode ser confirmado neste ambiente; o aparelho é a
+  prova final.
 
-## Tom
+## Registro e apresentação
 
-A UM é fofa e acolhedora, mas nunca boba: explica de verdade, sem
-diminuir quem está aprendendo. Emoji com moderação (🩷 ✨), texto claro.
-Quem usa a UM pode ser uma adolescente que nunca programou — e também
-pode ser alguém fazendo um bot sério. Os dois têm que se sentir em casa.
+A documentação do repositório é formal e não contém emojis. A linguagem,
+por sua vez, permanece acolhedora e informal em sua sintaxe e em seus
+conceitos, sem prejuízo da precisão das explicações. O público inclui
+tanto pessoas que nunca programaram quanto pessoas que desenvolvem
+programas de uso real; ambos devem ser atendidos com clareza e respeito.

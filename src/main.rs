@@ -1,10 +1,12 @@
-//! Universal Magical (.um) — núcleo da linguagem.
+//! University M+ (UM) — núcleo da linguagem.
 //!
-//! Uma linguagem em português simples, tipo uma conversa com o programa.
-//! Zero dependências externas: só a biblioteca padrão do Rust, pra compilar
-//! leve em qualquer lugar, inclusive no Termux.
+//! Linguagem de programação com sintaxe conversacional, tendo o português
+//! como idioma principal e formas alternativas em inglês e espanhol.
+//! Sem dependências externas: utiliza somente a biblioteca padrão do Rust,
+//! para compilação leve em qualquer ambiente, inclusive no Termux.
 //!
-//! Regra sagrada: o exemplo do Andrew tem que funcionar pra sempre:
+//! Regra fundamental: o programa de referência de Andrew deve funcionar
+//! permanentemente:
 //!   a "fofura" eh igual a (5)
 //!   a "chaerin" existe
 //!   adicionar a "fofura" a "chaerin"
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.2.0";
+pub const VERSAO: &str = "0.3.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -61,8 +63,8 @@ impl Valor {
         match self {
             Valor::Nada => false,
             Valor::SimNao(b) => *b,
-            Valor::Numero(n) => *n != 0.0,
-            Valor::Texto(t) => !t.is_empty() && norm(t) != "nao" && norm(t) != "false" && norm(t) != "no",
+            Valor::Numero(n) => *n!= 0.0,
+            Valor::Texto(t) =>!t.is_empty() && norm(t)!= "nao" && norm(t)!= "false" && norm(t)!= "no",
             Valor::Lista(_) | Valor::Objeto(_) => true,
         }
     }
@@ -107,10 +109,10 @@ fn fmt_valor(v: &Valor, profundidade: usize, dentro: bool) -> String {
         }
         Valor::Lista(l) => {
             let itens: Vec<String> = l
-                .borrow()
-                .iter()
-                .map(|i| fmt_valor(i, profundidade + 1, true))
-                .collect();
+.borrow()
+.iter()
+.map(|i| fmt_valor(i, profundidade + 1, true))
+.collect();
             format!("[{}]", itens.join(", "))
         }
         Valor::Objeto(o) => {
@@ -123,10 +125,10 @@ fn fmt_valor(v: &Valor, profundidade: usize, dentro: bool) -> String {
                 return format!("{}{{ }}", prefixo);
             }
             let partes: Vec<String> = o
-                .campos
-                .iter()
-                .map(|(k, c)| format!("{}: {}", k, fmt_valor(&c.borrow(), profundidade + 1, true)))
-                .collect();
+.campos
+.iter()
+.map(|(k, c)| format!("{}: {}", k, fmt_valor(&c.borrow(), profundidade + 1, true)))
+.collect();
             format!("{}{{ {} }}", prefixo, partes.join(", "))
         }
     }
@@ -144,20 +146,20 @@ fn valores_iguais(a: &Valor, b: &Valor, profundidade: usize) -> bool {
             let (x, y) = (x.borrow(), y.borrow());
             x.len() == y.len()
                 && x.iter()
-                    .zip(y.iter())
-                    .all(|(i, j)| valores_iguais(i, j, profundidade + 1))
+.zip(y.iter())
+.all(|(i, j)| valores_iguais(i, j, profundidade + 1))
         }
         (Valor::Objeto(x), Valor::Objeto(y)) => {
             let (x, y) = (x.borrow(), y.borrow());
             x.campos.len() == y.campos.len()
                 && x.campos.iter().all(|(k, c)| {
                     y.campos
-                        .iter()
-                        .find(|(k2, _)| k2 == k)
-                        .map(|(_, c2)| {
+.iter()
+.find(|(k2, _)| k2 == k)
+.map(|(_, c2)| {
                             valores_iguais(&c.borrow(), &c2.borrow(), profundidade + 1)
                         })
-                        .unwrap_or(false)
+.unwrap_or(false)
                 })
         }
         _ => match (a.numero(), b.numero()) {
@@ -167,11 +169,12 @@ fn valores_iguais(a: &Valor, b: &Valor, profundidade: usize) -> bool {
     }
 }
 
-/// Tira acentos e deixa minúsculo, pra reconhecer palavras-chave de qualquer jeito
+/// Remove acentos e converte para minúsculas, para reconhecer palavras-chave
+/// em suas diferentes formas
 /// (então/entao, é/eh, não/nao...).
 pub fn norm(s: &str) -> String {
     s.chars()
-        .map(|c| match c {
+.map(|c| match c {
             'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' => 'a',
             'é' | 'è' | 'ê' | 'ë' | 'É' | 'Ê' => 'e',
             'í' | 'ì' | 'î' | 'Í' => 'i',
@@ -181,7 +184,7 @@ pub fn norm(s: &str) -> String {
             'ñ' | 'Ñ' => 'n',
             outro => outro.to_ascii_lowercase(),
         })
-        .collect()
+.collect()
 }
 
 // ---------------------------------------------------------------- erros
@@ -191,8 +194,8 @@ pub struct ErroUm {
     pub linha: usize,
     pub mensagem: String,
     pub dica: Option<String>,
-    /// Verdadeiro quando o erro é "o programa acabou no meio" (o REPL usa
-    /// isso pra esperar a pessoa terminar de digitar o bloco).
+    /// Verdadeiro quando o erro decorre de programa incompleto; o terminal
+    /// interativo utiliza essa informação para aguardar o restante do bloco.
     pub incompleto: bool,
 }
 
@@ -210,9 +213,9 @@ impl ErroUm {
         self
     }
     pub fn texto(&self) -> String {
-        let mut s = format!("Ops! Na linha {}: {}", self.linha, self.mensagem);
+        let mut s = format!("Erro na linha {}: {}", self.linha, self.mensagem);
         if let Some(d) = &self.dica {
-            s.push_str(&format!("\nDica: {}", d));
+            s.push_str(&format!("\nOrientação: {}", d));
         }
         s
     }
@@ -232,7 +235,7 @@ impl Falha {
         match self {
             Falha::Erro(e) => e.texto(),
             Falha::Lancado(v, linha) => {
-                format!("Ops! Na linha {}: {}", linha, mostrar_valor(v))
+                format!("Erro na linha {}: {}", linha, mostrar_valor(v))
             }
         }
     }
@@ -265,9 +268,9 @@ struct Tok {
     linha: usize,
 }
 
-/// Depois de `--`, só esses comandos são enfeite (setinha). Qualquer outra
-/// coisa depois de `--` é comentário — assim `-- O primeiro programa`
-/// continua sendo comentário, e `-- mostrar (...)` continua funcionando.
+/// Após `--`, somente estes comandos são reconhecidos como comandos.
+/// Qualquer outro conteúdo após `--` é tratado como comentário; assim,
+/// `-- Primeiro programa` é comentário e `-- mostrar (...)` é comando.
 const COMANDOS: &[&str] = &["mostrar", "imprimir", "falar", "show", "print", "say"];
 
 fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
@@ -294,7 +297,7 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
         }
         // comentário com #
         if c == '#' {
-            while i < chars.len() && chars[i] != '\n' {
+            while i < chars.len() && chars[i]!= '\n' {
                 i += 1;
             }
             continue;
@@ -304,19 +307,19 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
         // Se depois vem texto livre, é comentário.
         if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' && inicio_linha {
             let resto: String = chars[i + 2..]
-                .iter()
-                .take_while(|ch| **ch != '\n')
-                .collect();
+.iter()
+.take_while(|ch| **ch!= '\n')
+.collect();
             let primeira = resto
-                .trim()
-                .split(|ch: char| !ch.is_alphabetic() && ch != '_')
-                .next()
-                .unwrap_or("");
+.trim()
+.split(|ch: char|!ch.is_alphabetic() && ch!= '_')
+.next()
+.unwrap_or("");
             if COMANDOS.contains(&norm(primeira).as_str()) {
                 i += 2;
                 continue;
             } else {
-                while i < chars.len() && chars[i] != '\n' {
+                while i < chars.len() && chars[i]!= '\n' {
                     i += 1;
                 }
                 continue;
@@ -355,9 +358,9 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
             if !fechou {
                 return Err(ErroUm::novo(
                     linha,
-                    "um texto entre aspas nao foi fechado",
+                    "texto entre aspas não encerrado",
                 )
-                .com_dica("confere se faltou fechar as aspas: \"assim\""));
+.com_dica("verifique se as aspas foram encerradas: \"assim\""));
             }
             toks.push(Tok {
                 token: Token::Texto(s),
@@ -424,7 +427,7 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
         }
         return Err(ErroUm::novo(
             linha,
-            format!("nao entendi esse simbolo: '{}'", c),
+            format!("símbolo não reconhecido: '{}'", c),
         ));
     }
     toks.push(Tok {
@@ -501,7 +504,7 @@ struct Parser {
     toks: Vec<Tok>,
     pos: usize,
     /// Quando verdadeiro, "palavra" entre aspas pode ser o nome de uma
-    /// caixinha (se "chata" então..., para cada ... em "lista").
+    /// caixinha (se "chata" então..., para cada... em "lista").
     /// Nos outros lugares, "palavra" eh texto puro, igual em Python —
     /// assim banco_guardar(arquivo, "visitas", visitas) usa a chave
     /// "visitas" mesmo existindo uma caixinha chamada visitas.
@@ -578,13 +581,13 @@ impl Parser {
         } else if matches!(self.atual().token, Token::Fim) {
             let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
             e.incompleto = true;
-            Err(e.com_dica(format!("todo {} termina com fim (end / fin tambem valem)", quem)))
+            Err(e.com_dica(format!("todo bloco {} deve ser encerrado com fim (end e fin também são aceitos)", quem)))
         } else {
             Err(ErroUm::novo(
                 self.linha(),
-                format!("eu esperava 'fim' pra fechar o {} aqui", quem),
+                format!("era esperado 'fim' para encerrar o bloco {} neste ponto", quem),
             )
-            .com_dica("fim, end e fin valem do mesmo jeito".to_string()))
+.com_dica("fim, end e fin são equivalentes".to_string()))
         }
     }
     fn esperar_alguma(&mut self, palavras: &[&str], dica: &str) -> Result<(), ErroUm> {
@@ -598,9 +601,9 @@ impl Parser {
         } else {
             Err(ErroUm::novo(
                 self.linha(),
-                format!("eu esperava a palavra '{}' aqui", palavras[0]),
+                format!("era esperada a palavra '{}' neste ponto", palavras[0]),
             )
-            .com_dica(dica.to_string()))
+.com_dica(dica.to_string()))
         }
     }
     fn palavra_atual(&self) -> Option<String> {
@@ -623,14 +626,14 @@ impl Parser {
         } else if matches!(self.atual().token, Token::Fim) {
             let mut e = ErroUm::novo(
                 self.linha(),
-                format!("o programa acabou no meio, faltou fechar com '{}'", s),
+                format!("o programa terminou inesperadamente; faltou o encerramento com '{}'", s),
             );
             e.incompleto = true;
             Err(e)
         } else {
             Err(ErroUm::novo(
                 self.linha(),
-                format!("eu esperava '{}' aqui", s),
+                format!("era esperado '{}' neste ponto", s),
             ))
         }
     }
@@ -659,9 +662,9 @@ impl Parser {
         if !matches!(self.atual().token, Token::Fim) {
             return Err(ErroUm::novo(
                 self.linha(),
-                "sobrou alguma coisa aqui que eu nao entendi",
+                "trecho não reconhecido nesta posição",
             )
-            .com_dica("talvez um 'fim' a mais? cada se/magia/enquanto precisa de um fim"));
+.com_dica("verifique se há um 'fim' excedente; cada bloco se, magia ou enquanto requer um fim"));
         }
         Ok(cmds)
     }
@@ -699,11 +702,11 @@ impl Parser {
         if matches!(self.atual().token, Token::Fim) {
             let mut e = ErroUm::novo(
                 self.linha(),
-                format!("faltou o 'fim' pra fechar o {}", quem),
+                format!("faltou 'fim' para encerrar o bloco {}", quem),
             );
             e.incompleto = true;
             return Err(e.com_dica(format!(
-                "todo {} termina com a palavra fim numa linha sozinha (end / fin tambem valem)",
+                "todo bloco {} deve ser encerrado com a palavra fim em linha própria (end e fin também são aceitos)",
                 quem
             )));
         }
@@ -733,7 +736,7 @@ impl Parser {
             "continue" => "continuar",
             outra => outra,
         }
-        .to_string();
+.to_string();
         let tipo = match palavra.as_str() {
             "a" | "o" | "criar" => {
                 self.avancar();
@@ -765,9 +768,9 @@ impl Parser {
                     } else {
                         return Err(ErroUm::novo(
                             linha,
-                            format!("depois de a \"{}\" eu esperava 'existe' ou 'eh igual a'", nome),
+                            format!("após a \"{}\", era esperado 'existe' ou 'eh igual a'", nome),
                         )
-                        .com_dica(format!(
+.com_dica(format!(
                             "exemplos: a \"{}\" existe  /  a \"{}\" eh igual a (5)  /  the \"{}\" is equal to (5)",
                             nome, nome, nome
                         )));
@@ -836,7 +839,7 @@ impl Parser {
                     let valor = self.expressao()?;
                     self.esperar_alguma(
                         &["em", "in", "en", "to", "a"],
-                        "pra colocar numa lista: adicionar (valor) em \"lista\"",
+                        "para inserir em uma lista: adicionar (valor) em \"lista\"",
                     )?;
                     let lista = self.expressao_com_nomes()?;
                     ComandoTipo::AdicionarNaLista(valor, lista)
@@ -973,14 +976,14 @@ impl Parser {
                     let mut e = ErroUm::novo(self.linha(), "o programa acabou no meio");
                     e.incompleto = true;
                     return Err(e.com_dica(
-                        "assim: tentar ... pegar \"erro\" ... fim".to_string(),
+                        "assim: tentar... pegar \"erro\"... fim".to_string(),
                     ));
                 } else {
                     return Err(ErroUm::novo(
                         self.linha(),
                         "eu esperava a palavra 'pegar' aqui",
                     )
-                    .com_dica("assim: tentar ... pegar \"erro\" ... fim".to_string()));
+.com_dica("forma esperada: tentar ... pegar \"erro\" ... fim".to_string()));
                 }
                 let nome_erro = if matches!(
                     self.atual().token,
@@ -1033,8 +1036,8 @@ impl Parser {
         Ok(Comando { linha, tipo })
     }
 
-    /// Valor do `mudar`: mudar "fofura" a "1000" vira o número 1000.
-    /// Pra mudar pra um texto, usa parênteses: mudar "nome" para ("oi").
+    /// Valor de `mudar`: mudar "fofura" a "1000" produz o número 1000.
+    /// Para atribuir um texto, utilizam-se parênteses: mudar "nome" para ("oi").
     fn valor_mudar(&mut self) -> Result<Expr, ErroUm> {
         let linha = self.linha();
         if let Token::Texto(s) = self.atual().token.clone() {
@@ -1279,7 +1282,7 @@ impl Parser {
                 tipo: ExprTipo::Unaria("-".into(), Box::new(dentro)),
             });
         }
-        // "nao" sozinho eh o valor falso; "nao alguma-coisa" eh o contrario.
+        // "nao" isolado é o valor falso; "nao <expressão>" é a negação.
         if self.eh_alguma(&["nao", "not", "no"])
             && (matches!(
                 self.espiar(1).token,
@@ -1499,9 +1502,9 @@ impl Parser {
             }
             _ => Err(ErroUm::novo(
                 linha,
-                "eu nao entendi essa parte",
+                "trecho não reconhecido",
             )
-            .com_dica("confere a linha: nomes entre aspas, valores entre parenteses")),
+.com_dica("verifique a linha: nomes entre aspas e valores entre parênteses")),
         }
     }
 }
@@ -1552,9 +1555,9 @@ pub struct Interpretador {
 impl Interpretador {
     pub fn novo() -> Self {
         let semente = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0x9e3779b97f4a7c15)
+.duration_since(UNIX_EPOCH)
+.map(|d| d.as_nanos() as u64)
+.unwrap_or(0x9e3779b97f4a7c15)
             | 1;
         Interpretador {
             escopos: vec![HashMap::new()],
@@ -1586,9 +1589,9 @@ impl Interpretador {
         } else {
             let celula = Rc::new(RefCell::new(valor));
             self.escopos
-                .last_mut()
-                .unwrap()
-                .insert(nome.to_string(), celula);
+.last_mut()
+.unwrap()
+.insert(nome.to_string(), celula);
         }
     }
 
@@ -1641,9 +1644,9 @@ impl Interpretador {
                     None => Err(Falha::Erro(
                         ErroUm::novo(
                             linha,
-                            format!("a caixinha \"{}\" ainda nao existe", nome),
+                            format!("a caixinha \"{}\" ainda não existe", nome),
                         )
-                        .com_dica(format!(
+.com_dica(format!(
                             "cria ela primeiro: a \"{}\" eh igual a (valor)",
                             nome
                         )),
@@ -1658,7 +1661,7 @@ impl Interpretador {
                     *celula.borrow_mut() = valor;
                 } else {
                     obj.campos
-                        .push((campo.clone(), Rc::new(RefCell::new(valor))));
+.push((campo.clone(), Rc::new(RefCell::new(valor))));
                 }
                 Ok(Fluxo::Normal)
             }
@@ -1669,9 +1672,9 @@ impl Interpretador {
                     Falha::Erro(
                         ErroUm::novo(
                             linha,
-                            format!("a caixinha \"{}\" ainda nao existe", campo),
+                            format!("a caixinha \"{}\" ainda não existe", campo),
                         )
-                        .com_dica(format!(
+.com_dica(format!(
                             "cria ela primeiro: a \"{}\" eh igual a (valor)",
                             campo
                         )),
@@ -1699,7 +1702,7 @@ impl Interpretador {
                     outro => Err(Falha::erro(
                         linha,
                         format!(
-                            "so da pra adicionar em lista, e isso eh {}",
+                            "a operação adicionar em aplica-se somente a listas; o valor informado é {}",
                             outro.tipo()
                         ),
                     )),
@@ -1727,7 +1730,7 @@ impl Interpretador {
                     voltas += 1;
                     if voltas > 10_000_000 {
                         return Err(Falha::Erro(
-                            ErroUm::novo(linha, "esse enquanto rodou demais e eu parei ele").com_dica("confere se alguma coisa muda dentro do enquanto, senao ele nunca para")));
+                            ErroUm::novo(linha, "o bloco enquanto excedeu o limite de iterações e foi interrompido").com_dica("verifique se algum valor é alterado no interior do enquanto; caso contrário, ele não terminará")));
                     }
                     match self.executar_bloco(corpo)? {
                         Fluxo::Normal | Fluxo::Continuar => {}
@@ -1739,7 +1742,7 @@ impl Interpretador {
             }
             ComandoTipo::Repetir(vezes_expr, corpo) => {
                 let vezes = self.avaliar(vezes_expr)?.numero().ok_or_else(|| {
-                    Falha::erro(linha, "repetir precisa de um numero de vezes")
+                    Falha::erro(linha, "repetir requer um número de vezes")
                 })?;
                 let mut i = 0i64;
                 while (i as f64) < vezes {
@@ -1757,20 +1760,20 @@ impl Interpretador {
                 let itens: Vec<Valor> = match &valor {
                     Valor::Lista(l) => l.borrow().clone(),
                     Valor::Texto(t) => t
-                        .chars()
-                        .map(|c| Valor::Texto(c.to_string()))
-                        .collect(),
+.chars()
+.map(|c| Valor::Texto(c.to_string()))
+.collect(),
                     Valor::Objeto(o) => o
-                        .borrow()
-                        .campos
-                        .iter()
-                        .map(|(k, _)| Valor::Texto(k.clone()))
-                        .collect(),
+.borrow()
+.campos
+.iter()
+.map(|(k, _)| Valor::Texto(k.clone()))
+.collect(),
                     outro => {
                         return Err(Falha::erro(
                             linha,
                             format!(
-                                "para cada funciona com lista, texto ou mapa, nao com {}",
+                                "para cada aplica-se a lista, texto ou mapa, e não a {}",
                                 outro.tipo()
                             ),
                         ))
@@ -1847,15 +1850,15 @@ impl Interpretador {
                 outro => Err(Falha::erro(
                     linha,
                     format!(
-                        "\"{}\" eh {}, nao eh fichinha nem mapa",
+                        "\"{}\" é {}, e não fichinha nem mapa",
                         nome,
                         outro.tipo()
                     ),
                 )),
             },
             None => Err(Falha::Erro(
-                ErroUm::novo(linha, format!("a fichinha \"{}\" ainda nao existe", nome))
-                    .com_dica(format!("cria ela primeiro: a \"{}\" existe", nome)),
+                ErroUm::novo(linha, format!("a fichinha \"{}\" ainda não existe", nome))
+.com_dica(format!("crie-a previamente com: a \"{}\" existe", nome)),
             )),
         }
     }
@@ -1881,9 +1884,9 @@ impl Interpretador {
                 None => Err(Falha::Erro(
                     ErroUm::novo(
                         linha,
-                        format!("a caixinha \"{}\" ainda nao existe", nome),
+                        format!("a caixinha \"{}\" ainda não existe", nome),
                     )
-                    .com_dica(format!(
+.com_dica(format!(
                         "cria ela primeiro: a \"{}\" eh igual a (valor)",
                         nome
                     )),
@@ -1904,8 +1907,8 @@ impl Interpretador {
                 for (chave, valor_expr) in campos {
                     let valor = self.avaliar(valor_expr)?;
                     objeto
-                        .campos
-                        .push((chave.clone(), Rc::new(RefCell::new(valor))));
+.campos
+.push((chave.clone(), Rc::new(RefCell::new(valor))));
                 }
                 Ok(Valor::Objeto(Rc::new(RefCell::new(objeto))))
             }
@@ -1920,11 +1923,11 @@ impl Interpretador {
                                 ErroUm::novo(
                                     linha,
                                     format!(
-                                        "nao tem \"{}\" dentro dessa fichinha",
+                                        "a fichinha não contém \"{}\"",
                                         campo
                                     ),
                                 )
-                                .com_dica(format!(
+.com_dica(format!(
                                     "coloca primeiro: adicionar a \"{}\" a \"fichinha\"",
                                     campo
                                 )),
@@ -1946,7 +1949,7 @@ impl Interpretador {
                 match (&alvo, &indice) {
                     (Valor::Lista(l), _) => {
                         let pos = indice.numero().ok_or_else(|| {
-                            Falha::erro(linha, "a posicao na lista precisa ser um numero")
+                            Falha::erro(linha, "a posição na lista deve ser um número")
                         })? as i64;
                         let l = l.borrow();
                         // Na UM a primeira posicao eh 1, igual contando nos dedos.
@@ -1955,25 +1958,25 @@ impl Interpretador {
                                 ErroUm::novo(
                                     linha,
                                     format!(
-                                        "a lista nao tem a posicao {} (ela tem {} itens)",
+                                        "a lista não possui a posição {} (contém {} itens)",
                                         pos,
                                         l.len()
                                     ),
                                 )
-                                .com_dica("a primeira posicao eh 1"),
+.com_dica("a primeira posição é 1"),
                             ));
                         }
                         Ok(l[(pos - 1) as usize].clone())
                     }
                     (Valor::Texto(t), _) => {
                         let pos = indice.numero().ok_or_else(|| {
-                            Falha::erro(linha, "a posicao no texto precisa ser um numero")
+                            Falha::erro(linha, "a posição no texto deve ser um número")
                         })? as i64;
                         let letras: Vec<char> = t.chars().collect();
                         if pos < 1 || pos as usize > letras.len() {
                             return Err(Falha::erro(
                                 linha,
-                                format!("o texto nao tem a posicao {}", pos),
+                                format!("o texto não possui a posição {}", pos),
                             ));
                         }
                         Ok(Valor::Texto(letras[(pos - 1) as usize].to_string()))
@@ -1987,7 +1990,7 @@ impl Interpretador {
                     }
                     _ => Err(Falha::erro(
                         linha,
-                        format!("nao da pra pegar posicao de {}", alvo.tipo()),
+                        format!("não é possível obter posição de {}", alvo.tipo()),
                     )),
                 }
             }
@@ -1996,7 +1999,7 @@ impl Interpretador {
                 match op.as_str() {
                     "-" => match valor.numero() {
                         Some(n) => Ok(Valor::Numero(-n)),
-                        None => Err(Falha::erro(linha, "so numero tem sinal de menos")),
+                        None => Err(Falha::erro(linha, "o sinal de menos aplica-se somente a números")),
                     },
                     "nao" => Ok(Valor::SimNao(!valor.verdade())),
                     _ => unreachable!(),
@@ -2020,7 +2023,7 @@ impl Interpretador {
         dir: &Expr,
         linha: usize,
     ) -> Resultado<Valor> {
-        // e/ou param cedo, igual conversa: se ja deu pra saber, nem olha o resto
+        // Avaliação de curto-circuito para e/ou.
         if op == "e" {
             let a = self.avaliar(esq)?;
             if !a.verdade() {
@@ -2052,12 +2055,12 @@ impl Interpretador {
                     Some(o) => Ok(Valor::SimNao(match op {
                         "<" => o == std::cmp::Ordering::Less,
                         ">" => o == std::cmp::Ordering::Greater,
-                        "<=" => o != std::cmp::Ordering::Greater,
-                        _ => o != std::cmp::Ordering::Less,
+                        "<=" => o!= std::cmp::Ordering::Greater,
+                        _ => o!= std::cmp::Ordering::Less,
                     })),
                     None => Err(Falha::erro(
                         linha,
-                        format!("nao da pra comparar {} com {}", a.tipo(), b.tipo()),
+                        format!("não é possível comparar {} com {}", a.tipo(), b.tipo()),
                     )),
                 }
             }
@@ -2098,7 +2101,7 @@ impl Interpretador {
                 return Err(Falha::erro(
                     linha,
                     format!(
-                        "conta so funciona com numero, e aqui tem {} e {}",
+                        "a operação aritmética requer números; foram informados {} e {}",
                         a.tipo(),
                         b.tipo()
                     ),
@@ -2112,13 +2115,13 @@ impl Interpretador {
             "/" => {
                 if y == 0.0 {
                     return Err(Falha::Erro(
-                        ErroUm::novo(linha, "nao da pra dividir por zero").com_dica("confere o numero depois da barra /")));
+                        ErroUm::novo(linha, "não é possível dividir por zero").com_dica("verifique o número após a barra /")));
                 }
                 x / y
             }
             "%" => {
                 if y == 0.0 {
-                    return Err(Falha::erro(linha, "nao da pra tirar resto de zero"));
+                    return Err(Falha::erro(linha, "não é possível calcular o resto de divisão por zero"));
                 }
                 x % y
             }
@@ -2154,18 +2157,18 @@ impl Interpretador {
             let magia = &self.magias[chave];
             (magia.parametros.clone(), magia.corpo.clone())
         };
-        if args.len() != parametros.len() {
+        if args.len()!= parametros.len() {
             return Err(Falha::Erro(
                 ErroUm::novo(
                     linha,
                     format!(
-                        "a magia {} espera {} ingrediente(s) e recebeu {}",
+                        "a magia {} espera {} parâmetro(s) e recebeu {}",
                         nome,
                         parametros.len(),
                         args.len()
                     ),
                 )
-                .com_dica(format!(
+.com_dica(format!(
                     "assim: {}({})",
                     nome,
                     parametros.join(", ")
@@ -2174,7 +2177,7 @@ impl Interpretador {
         }
         if self.profundidade > 500 {
             return Err(Falha::Erro(
-                ErroUm::novo(linha, "a magia chamou ela mesma vezes demais").com_dica("confere se ela tem uma hora de parar (um se com devolver)")));
+                ErroUm::novo(linha, "a magia excedeu o limite de chamadas recursivas").com_dica("verifique se existe condição de parada (um se com devolver)")));
         }
         let mut escopo = HashMap::new();
         for (parametro, valor) in parametros.iter().zip(args.into_iter()) {
@@ -2196,17 +2199,17 @@ impl Interpretador {
             Falha::Erro(
                 ErroUm::novo(
                     linha,
-                    format!("nao achei a biblioteca \"{}\"", nome),
+                    format!("biblioteca \"{}\" não localizada", nome),
                 )
-                .com_dica(format!(
+.com_dica(format!(
                     "ela precisa ser um arquivo bibliotecas/{}.um do lado do programa ou na pasta de bibliotecas da UM",
                     nome
                 )),
             )
         })?;
         let canonico = caminho
-            .canonicalize()
-            .unwrap_or_else(|_| caminho.clone());
+.canonicalize()
+.unwrap_or_else(|_| caminho.clone());
         if self.bibliotecas_carregadas.contains(&canonico) {
             return Ok(());
         }
@@ -2214,7 +2217,7 @@ impl Interpretador {
         let fonte = std::fs::read_to_string(&caminho).map_err(|e| {
             Falha::erro(
                 linha,
-                format!("nao consegui ler a biblioteca \"{}\": {}", nome, e),
+                format!("não foi possível ler a biblioteca \"{}\": {}", nome, e),
             )
         })?;
         let comandos = analisar(&fonte).map_err(Falha::Erro)?;
@@ -2376,7 +2379,7 @@ fn arg_texto(args: &[Valor], pos: usize, nome: &str, linha: usize) -> Resultado<
         Some(outro) => Ok(mostrar_valor(outro)),
         None => Err(Falha::erro(
             linha,
-            format!("{} precisa de mais um ingrediente", nome),
+            format!("{} requer um parâmetro adicional", nome),
         )),
     }
 }
@@ -2386,14 +2389,14 @@ fn arg_numero(args: &[Valor], pos: usize, nome: &str, linha: usize) -> Resultado
         Some(n) => Ok(n),
         None => Err(Falha::erro(
             linha,
-            format!("{} precisa de um numero no ingrediente {}", nome, pos + 1),
+            format!("{} requer um número no parâmetro {}", nome, pos + 1),
         )),
     }
 }
 
 impl Interpretador {
     fn aleatorio(&mut self) -> u64 {
-        // xorshift64: simples, leve e suficiente pra sorteio
+        // xorshift64: algoritmo simples e leve, suficiente para sorteio.
         let mut x = self.semente;
         x ^= x << 13;
         x ^= x >> 7;
@@ -2414,9 +2417,9 @@ impl Interpretador {
                 Err(Falha::Erro(
                     ErroUm::novo(
                         linha,
-                        format!("{} espera {} ingrediente(s)", nome, quantos),
+                        format!("{} espera {} parâmetro(s)", nome, quantos),
                     )
-                    .com_dica("olha no dicionary.md como usa essa utilidade"),
+.com_dica("consulte o dicionary.md para a utilização desta utilidade"),
                 ))
             } else {
                 Ok(())
@@ -2449,7 +2452,7 @@ impl Interpretador {
                     Ok(_) => Ok(Valor::Texto(
                         entrada.trim_end_matches(['\n', '\r']).to_string(),
                     )),
-                    Err(e) => Err(Falha::erro(linha, format!("nao consegui ler a resposta: {}", e))),
+                    Err(e) => Err(Falha::erro(linha, format!("não foi possível ler a resposta: {}", e))),
                 }
             }
             "tipo" => {
@@ -2466,7 +2469,7 @@ impl Interpretador {
                     outro => {
                         return Err(Falha::erro(
                             linha,
-                            format!("tamanho nao funciona com {}", outro.tipo()),
+                            format!("tamanho não se aplica a {}", outro.tipo()),
                         ))
                     }
                 };
@@ -2484,7 +2487,7 @@ impl Interpretador {
                 falta(3)?;
                 Ok(Valor::Texto(
                     arg_texto(&args, 0, nome, linha)?
-                        .replace(&arg_texto(&args, 1, nome, linha)?, &arg_texto(&args, 2, nome, linha)?),
+.replace(&arg_texto(&args, 1, nome, linha)?, &arg_texto(&args, 2, nome, linha)?),
                 ))
             }
             "separar" => {
@@ -2499,9 +2502,9 @@ impl Interpretador {
                     texto.chars().map(|c| Valor::Texto(c.to_string())).collect()
                 } else {
                     texto
-                        .split(&separador)
-                        .map(|p| Valor::Texto(p.to_string()))
-                        .collect()
+.split(&separador)
+.map(|p| Valor::Texto(p.to_string()))
+.collect()
                 };
                 Ok(Valor::Lista(Rc::new(RefCell::new(partes))))
             }
@@ -2515,14 +2518,14 @@ impl Interpretador {
                 match &args[0] {
                     Valor::Lista(l) => Ok(Valor::Texto(
                         l.borrow()
-                            .iter()
-                            .map(mostrar_valor)
-                            .collect::<Vec<_>>()
-                            .join(&separador),
+.iter()
+.map(mostrar_valor)
+.collect::<Vec<_>>()
+.join(&separador),
                     )),
                     outro => Err(Falha::erro(
                         linha,
-                        format!("juntar precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("juntar requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2531,9 +2534,9 @@ impl Interpretador {
                 let achou = match (&args[0], &args[1]) {
                     (Valor::Texto(t), Valor::Texto(p)) => t.contains(p.as_str()),
                     (Valor::Lista(l), procurado) => l
-                        .borrow()
-                        .iter()
-                        .any(|i| valores_iguais(i, procurado, 0)),
+.borrow()
+.iter()
+.any(|i| valores_iguais(i, procurado, 0)),
                     (Valor::Objeto(o), Valor::Texto(chave)) => {
                         o.borrow().campos.iter().any(|(k, _)| k == chave)
                     }
@@ -2545,14 +2548,14 @@ impl Interpretador {
                 falta(2)?;
                 Ok(Valor::SimNao(
                     arg_texto(&args, 0, nome, linha)?
-                        .starts_with(&arg_texto(&args, 1, nome, linha)?),
+.starts_with(&arg_texto(&args, 1, nome, linha)?),
                 ))
             }
             "termina" => {
                 falta(2)?;
                 Ok(Valor::SimNao(
                     arg_texto(&args, 0, nome, linha)?
-                        .ends_with(&arg_texto(&args, 1, nome, linha)?),
+.ends_with(&arg_texto(&args, 1, nome, linha)?),
                 ))
             }
             "pedaco" => {
@@ -2592,7 +2595,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("inverter nao funciona com {}", outro.tipo()),
+                        format!("inverter não se aplica a {}", outro.tipo()),
                     )),
                 }
             }
@@ -2611,7 +2614,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("{} precisa de uma lista, nao de {}", nome, outro.tipo()),
+                        format!("{} requer uma lista, e não {}", nome, outro.tipo()),
                     )),
                 }
             }
@@ -2629,7 +2632,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("pegar precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("pegar requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2639,7 +2642,7 @@ impl Interpretador {
                     Valor::Lista(l) => Ok(l.borrow_mut().pop().unwrap_or(Valor::Nada)),
                     outro => Err(Falha::erro(
                         linha,
-                        format!("tirar_ultimo precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("tirar_ultimo requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2660,7 +2663,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("ordenar precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("ordenar requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2678,7 +2681,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("somar precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("somar requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2689,9 +2692,9 @@ impl Interpretador {
                         let o = o.borrow();
                         let itens: Vec<Valor> = if chave == "chaves" {
                             o.campos
-                                .iter()
-                                .map(|(k, _)| Valor::Texto(k.clone()))
-                                .collect()
+.iter()
+.map(|(k, _)| Valor::Texto(k.clone()))
+.collect()
                         } else {
                             o.campos.iter().map(|(_, c)| c.borrow().clone()).collect()
                         };
@@ -2699,7 +2702,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("{} precisa de um mapa ou fichinha, nao de {}", nome, outro.tipo()),
+                        format!("{} requer um mapa ou fichinha, e não {}", nome, outro.tipo()),
                     )),
                 }
             }
@@ -2710,7 +2713,7 @@ impl Interpretador {
                     outro => {
                         return Err(Falha::erro(
                             linha,
-                            format!("{} precisa de uma lista, nao de {}", nome, outro.tipo()),
+                            format!("{} requer uma lista, e não {}", nome, outro.tipo()),
                         ))
                     }
                 };
@@ -2733,7 +2736,7 @@ impl Interpretador {
                     Some(n) => Ok(Valor::Numero(n)),
                     None => Err(Falha::erro(
                         linha,
-                        format!("nao da pra virar {} em numero", mostrar_valor(&args[0])),
+                        format!("não é possível converter {} em número", mostrar_valor(&args[0])),
                     )),
                 }
             }
@@ -2764,7 +2767,7 @@ impl Interpretador {
                 falta(2)?;
                 Ok(Valor::Numero(
                     arg_numero(&args, 0, nome, linha)?
-                        .powf(arg_numero(&args, 1, nome, linha)?),
+.powf(arg_numero(&args, 1, nome, linha)?),
                 ))
             }
             "absoluto" => {
@@ -2800,7 +2803,7 @@ impl Interpretador {
                 if max < min {
                     return Err(Falha::erro(
                         linha,
-                        "sortear precisa do menor numero primeiro: sortear(1, 6)",
+                        "sortear requer o menor número primeiro: sortear(1, 6)",
                     ));
                 }
                 let faixa = (max - min + 1) as u64;
@@ -2814,14 +2817,14 @@ impl Interpretador {
                     Valor::Lista(l) => {
                         let l = l.borrow();
                         if l.is_empty() {
-                            return Err(Falha::erro(linha, "a lista esta vazia, nao tem o que escolher"));
+                            return Err(Falha::erro(linha, "a lista está vazia; não há elemento a escolher"));
                         }
                         let pos = (self.aleatorio() % l.len() as u64) as usize;
                         Ok(l[pos].clone())
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("escolher precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("escolher requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2838,7 +2841,7 @@ impl Interpretador {
                     }
                     outro => Err(Falha::erro(
                         linha,
-                        format!("embaralhar precisa de uma lista, nao de {}", outro.tipo()),
+                        format!("embaralhar requer uma lista, e não {}", outro.tipo()),
                     )),
                 }
             }
@@ -2851,14 +2854,14 @@ impl Interpretador {
                 falta(1)?;
                 let caminho = arg_texto(&args, 0, nome, linha)?;
                 std::fs::read_to_string(&caminho)
-                    .map(Valor::Texto)
-                    .map_err(|e| {
+.map(Valor::Texto)
+.map_err(|e| {
                         Falha::Erro(
                             ErroUm::novo(
                                 linha,
-                                format!("nao consegui ler o arquivo \"{}\": {}", caminho, e),
+                                format!("não foi possível ler o arquivo \"{}\": {}", caminho, e),
                             )
-                            .com_dica("confere se o arquivo existe com arquivo_existe(\"nome\")"),
+.com_dica("verifique a existência do arquivo com arquivo_existe(\"nome\")"),
                         )
                     })
             }
@@ -2867,11 +2870,11 @@ impl Interpretador {
                 let caminho = arg_texto(&args, 0, nome, linha)?;
                 let conteudo = arg_texto(&args, 1, nome, linha)?;
                 std::fs::write(&caminho, conteudo)
-                    .map(|_| Valor::SimNao(true))
-                    .map_err(|e| {
+.map(|_| Valor::SimNao(true))
+.map_err(|e| {
                         Falha::erro(
                             linha,
-                            format!("nao consegui escrever \"{}\": {}", caminho, e),
+                            format!("não foi possível escrever o arquivo \"{}\": {}", caminho, e),
                         )
                     })
             }
@@ -2880,19 +2883,19 @@ impl Interpretador {
                 let caminho = arg_texto(&args, 0, nome, linha)?;
                 let conteudo = arg_texto(&args, 1, nome, linha)?;
                 let mut arquivo = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&caminho)
-                    .map_err(|e| {
+.create(true)
+.append(true)
+.open(&caminho)
+.map_err(|e| {
                         Falha::erro(
                             linha,
-                            format!("nao consegui abrir \"{}\": {}", caminho, e),
+                            format!("não foi possível abrir \"{}\": {}", caminho, e),
                         )
                     })?;
                 arquivo
-                    .write_all(conteudo.as_bytes())
-                    .map(|_| Valor::SimNao(true))
-                    .map_err(|e| Falha::erro(linha, format!("nao consegui escrever: {}", e)))
+.write_all(conteudo.as_bytes())
+.map(|_| Valor::SimNao(true))
+.map_err(|e| Falha::erro(linha, format!("não foi possível escrever: {}", e)))
             }
             "arquivo_existe" => {
                 falta(1)?;
@@ -2904,11 +2907,11 @@ impl Interpretador {
                 falta(1)?;
                 let caminho = arg_texto(&args, 0, nome, linha)?;
                 std::fs::remove_file(&caminho)
-                    .map(|_| Valor::SimNao(true))
-                    .map_err(|e| {
+.map(|_| Valor::SimNao(true))
+.map_err(|e| {
                         Falha::erro(
                             linha,
-                            format!("nao consegui apagar \"{}\": {}", caminho, e),
+                            format!("não foi possível excluir \"{}\": {}", caminho, e),
                         )
                     })
             }
@@ -2922,7 +2925,7 @@ impl Interpretador {
                 let leitura = std::fs::read_dir(&caminho).map_err(|e| {
                     Falha::erro(
                         linha,
-                        format!("nao consegui olhar a pasta \"{}\": {}", caminho, e),
+                        format!("não foi possível listar o diretório \"{}\": {}", caminho, e),
                     )
                 })?;
                 for entrada in leitura.flatten() {
@@ -2940,7 +2943,7 @@ impl Interpretador {
             "virar_mapa" | "ler_json" => {
                 falta(1)?;
                 json_para_valor(&arg_texto(&args, 0, nome, linha)?).map_err(|mensagem| {
-                    Falha::erro(linha, format!("esse JSON esta estranho: {}", mensagem))
+                    Falha::erro(linha, format!("JSON inválido: {}", mensagem))
                 })
             }
             // sistema
@@ -2953,14 +2956,14 @@ impl Interpretador {
             }
             "argumentos" => Ok(Valor::Lista(Rc::new(RefCell::new(
                 self.argumentos
-                    .iter()
-                    .map(|a| Valor::Texto(a.clone()))
-                    .collect(),
+.iter()
+.map(|a| Valor::Texto(a.clone()))
+.collect(),
             )))),
             "sistema" => {
                 if std::env::var("PREFIX")
-                    .map(|p| p.contains("com.termux"))
-                    .unwrap_or(false)
+.map(|p| p.contains("com.termux"))
+.unwrap_or(false)
                 {
                     Ok(Valor::Texto("termux".to_string()))
                 } else {
@@ -3032,7 +3035,7 @@ impl Interpretador {
                     outro => Err(Falha::erro(
                         linha,
                         format!(
-                            "colocar_no_mapa precisa de um mapa ou fichinha, nao de {}",
+                            "colocar_no_mapa requer um mapa ou fichinha, e não {}",
                             outro.tipo()
                         ),
                     )),
@@ -3044,14 +3047,14 @@ impl Interpretador {
                     Valor::Objeto(o) => {
                         let chave_mapa = arg_texto(&args, 1, nome, linha)?;
                         o.borrow_mut()
-                            .campos
-                            .retain(|(k, _)| k != &chave_mapa);
+.campos
+.retain(|(k, _)| k!= &chave_mapa);
                         Ok(args[0].clone())
                     }
                     outro => Err(Falha::erro(
                         linha,
                         format!(
-                            "tirar_do_mapa precisa de um mapa ou fichinha, nao de {}",
+                            "tirar_do_mapa requer um mapa ou fichinha, e não {}",
                             outro.tipo()
                         ),
                     )),
@@ -3060,9 +3063,9 @@ impl Interpretador {
             _ => Err(Falha::Erro(
                 ErroUm::novo(
                     linha,
-                    format!("nao conheco nenhuma magia nem utilidade chamada \"{}\"", nome),
+                    format!("magia ou utilidade não reconhecida: \"{}\"", nome),
                 )
-                .com_dica("confere o nome no dicionary.md, ou cria a sua: magia nome() ... fim"),
+.com_dica("verifique o nome no dicionary.md ou defina uma magia: magia nome() ... fim"),
             )),
         }
     }
@@ -3097,9 +3100,9 @@ fn requisicao(
 ) -> Resultado<(u32, String)> {
     let mut comando = std::process::Command::new("curl");
     comando
-        .args(["-sS", "-L", "--max-time", "30", "-X", metodo])
-        .arg("-w")
-        .arg("\n%{http_code}");
+.args(["-sS", "-L", "--max-time", "30", "-X", metodo])
+.arg("-w")
+.arg("\n%{http_code}");
     for (nome, valor) in cabecalhos {
         comando.arg("-H").arg(format!("{}: {}", nome, valor));
     }
@@ -3113,9 +3116,9 @@ fn requisicao(
     let mut filho = comando.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Falha::Erro(
-                ErroUm::novo(linha, "pra usar a internet a UM precisa do curl, e ele nao esta instalado").com_dica("no Termux: pkg install curl  /  no Linux: instala o pacote curl"))
+                ErroUm::novo(linha, "para acesso à internet, a UM requer o curl, que não está instalado").com_dica("no Termux: pkg install curl; no Linux: instale o pacote curl"))
         } else {
-            Falha::erro(linha, format!("nao consegui chamar o curl: {}", e))
+            Falha::erro(linha, format!("não foi possível executar o curl: {}", e))
         }
     })?;
     if let Some(corpo) = corpo {
@@ -3124,13 +3127,13 @@ fn requisicao(
         }
     }
     let saida = filho
-        .wait_with_output()
-        .map_err(|e| Falha::erro(linha, format!("a requisicao falhou: {}", e)))?;
+.wait_with_output()
+.map_err(|e| Falha::erro(linha, format!("a requisição falhou: {}", e)))?;
     if !saida.status.success() {
         let erro = String::from_utf8_lossy(&saida.stderr).trim().to_string();
         return Err(Falha::erro(
             linha,
-            format!("a internet nao respondeu direito: {}", erro),
+            format!("resposta de rede inválida: {}", erro),
         ));
     }
     let texto = String::from_utf8_lossy(&saida.stdout).to_string();
@@ -3144,10 +3147,10 @@ fn requisicao(
 }
 
 fn data_hora(formato: &str) -> String {
-    // Usa o comando `date` do sistema pra pegar a hora local de verdade.
+    // Utiliza o comando `date` do sistema para obter a hora local.
     if let Ok(saida) = std::process::Command::new("date")
-        .arg(format!("+{}", formato))
-        .output()
+.arg(format!("+{}", formato))
+.output()
     {
         if saida.status.success() {
             let texto = String::from_utf8_lossy(&saida.stdout).trim().to_string();
@@ -3158,9 +3161,9 @@ fn data_hora(formato: &str) -> String {
     }
     // Sem `date` (ex.: Windows): calcula em UTC a partir do relógio do sistema.
     let segundos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+.duration_since(UNIX_EPOCH)
+.map(|d| d.as_secs() as i64)
+.unwrap_or(0);
     let dias = segundos.div_euclid(86400);
     let resto = segundos.rem_euclid(86400);
     let (ano, mes, dia) = civil_de_dias(dias);
@@ -3176,7 +3179,7 @@ fn data_hora(formato: &str) -> String {
 }
 
 fn civil_de_dias(dias: i64) -> (i64, u32, u32) {
-    // Algoritmo de Howard Hinnant pra converter dias desde 1970 em data.
+    // Algoritmo de Howard Hinnant para conversão de dias desde 1970 em data.
     let z = dias + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = z - era * 146097;
@@ -3195,7 +3198,7 @@ pub fn valor_para_json(valor: &Valor, profundidade: usize) -> Resultado<String> 
     if profundidade > 50 {
         return Err(Falha::erro(
             0,
-            "esse valor tem coisa demais dentro dele pra virar JSON (talvez uma fichinha dentro dela mesma)",
+            "o valor excede a profundidade permitida para conversão em JSON (possível referência circular)",
         ));
     }
     Ok(match valor {
@@ -3282,14 +3285,14 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
                     _ => return Err("a chave do mapa precisa ser texto".to_string()),
                 };
                 json_pular_espacos(chars, pos);
-                if *pos >= chars.len() || chars[*pos] != ':' {
-                    return Err("faltou o : depois da chave".to_string());
+                if *pos >= chars.len() || chars[*pos]!= ':' {
+                    return Err("faltou o: depois da chave".to_string());
                 }
                 *pos += 1;
                 let valor = json_valor(chars, pos)?;
                 objeto
-                    .campos
-                    .push((chave, Rc::new(RefCell::new(valor))));
+.campos
+.push((chave, Rc::new(RefCell::new(valor))));
                 json_pular_espacos(chars, pos);
                 if *pos < chars.len() && chars[*pos] == ',' {
                     *pos += 1;
@@ -3331,7 +3334,7 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
             let mut s = String::new();
             loop {
                 if *pos >= chars.len() {
-                    return Err("um texto do JSON nao foi fechado".to_string());
+                    return Err("texto do JSON não encerrado".to_string());
                 }
                 let c = chars[*pos];
                 *pos += 1;
@@ -3354,7 +3357,7 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
                                 let hex: String = chars[*pos..*pos + 4].iter().collect();
                                 *pos += 4;
                                 let codigo = u32::from_str_radix(&hex, 16)
-                                    .map_err(|_| "escape unicode estranho".to_string())?;
+.map_err(|_| "escape unicode estranho".to_string())?;
                                 s.push(char::from_u32(codigo).unwrap_or('�'));
                             }
                             outro => s.push(outro),
@@ -3389,13 +3392,13 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
                 *pos += 1;
             }
             if inicio == *pos {
-                return Err(format!("nao entendi esse pedaco: '{}'", chars[*pos]));
+                return Err(format!("trecho de JSON não reconhecido: '{}'", chars[*pos]));
             }
             let numero: String = chars[inicio..*pos].iter().collect();
             numero
-                .parse::<f64>()
-                .map(Valor::Numero)
-                .map_err(|_| format!("numero estranho no JSON: {}", numero))
+.parse::<f64>()
+.map(Valor::Numero)
+.map_err(|_| format!("número inválido no JSON: {}", numero))
         }
     }
 }
@@ -3403,33 +3406,33 @@ fn json_valor(chars: &[char], pos: &mut usize) -> Result<Valor, String> {
 // ---------------------------------------------------------------- CLI
 
 const AJUDA: &str = "\
-Universal Magical (.um) — uma linguagem simples e poderosa,
-tipo uma conversa com o programa. 🩷
+University M+ (UM) — linguagem de programação simples, poderosa e
+universal, com sintaxe conversacional.
 
-Como usar:
-  um                      conversa com a UM (terminal interativo)
-  um rodar programa.um    roda um programa
-  um programa.um          roda um programa (jeito curto)
-  um verificar prog.um    so confere se esta tudo escrito certo, sem rodar
-  um novo nome            cria um programinha novo chamado nome.um
-  um --ajuda              mostra essa ajuda
-  um --versao             mostra a versao
+Utilização:
+  um                      terminal interativo
+  um rodar programa.um    executa um programa
+  um programa.um          executa um programa (forma abreviada)
+  um verificar prog.um    verifica a sintaxe, sem executar
+  um novo nome            cria um programa inicial denominado nome.um
+  um --ajuda              apresenta esta ajuda
+  um --versao             apresenta a versão
 
-Primeiro programa:
+Programa de referência:
   a \"fofura\" eh igual a (5)
   a \"chaerin\" existe
   adicionar a \"fofura\" a \"chaerin\"
   mudar \"fofura\" a \"1000\"
   -- mostrar (fofura) - de (chaerin)
 
-Isso responde: 1000
+Saída: 1000
 
-A UM tambem entende ingles e espanhol (portugues eh a lingua principal):
+A UM também reconhece inglês e espanhol; o português é o idioma principal:
   the \"chaerin\" is equal a (5)
   la \"chaerin\" es igual a (5)
 
-Pra aprender tudo, le o dicionary.md — ele explica cada palavra
-da linguagem do jeito mais simples possivel.";
+A documentação completa encontra-se no arquivo dicionary.md, que descreve
+cada palavra da linguagem de forma acessível.";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -3447,26 +3450,26 @@ fn rodar_cli(args: &[String]) -> i32 {
             0
         }
         "--versao" | "-v" | "versao" | "--version" | "version" => {
-            println!("Universal Magical (um) versao {}", VERSAO);
+            println!("University M+ (UM), versão {}", VERSAO);
             0
         }
         "rodar" | "run" | "ejecutar" | "correr" => {
             if args.len() < 2 {
-                eprintln!("Ops! Faltou o nome do programa: um rodar programa.um");
+                eprintln!("Erro: informe o nome do programa. Exemplo: um rodar programa.um");
                 return 1;
             }
             rodar_arquivo(&args[1], &args[2..])
         }
         "verificar" | "check" | "comprobar" => {
             if args.len() < 2 {
-                eprintln!("Ops! Faltou o nome do programa: um verificar programa.um");
+                eprintln!("Erro: informe o nome do programa. Exemplo: um verificar programa.um");
                 return 1;
             }
             verificar_arquivo(&args[1])
         }
         "novo" | "new" | "nuevo" => {
             if args.len() < 2 {
-                eprintln!("Ops! Faltou o nome: um novo meu-programa");
+                eprintln!("Erro: informe o nome. Exemplo: um novo meu-programa");
                 return 1;
             }
             novo_programa(&args[1])
@@ -3474,7 +3477,7 @@ fn rodar_cli(args: &[String]) -> i32 {
         arquivo if arquivo.ends_with(".um") => rodar_arquivo(arquivo, &args[1..]),
         outro => {
             eprintln!(
-                "Ops! Nao conheco o comando \"{}\".\nDica: um --ajuda mostra tudo que eu sei fazer",
+                "Erro: comando não reconhecido: \"{}\".\nOrientação: execute um --ajuda para consultar os comandos disponíveis.",
                 outro
             );
             1
@@ -3485,7 +3488,7 @@ fn rodar_cli(args: &[String]) -> i32 {
 fn ler_programa(caminho: &str) -> Result<String, i32> {
     std::fs::read_to_string(caminho).map_err(|e| {
         eprintln!(
-            "Ops! Nao consegui abrir \"{}\": {}\nDica: confere se o arquivo existe e se o nome termina com .um",
+            "Erro: não foi possível abrir \"{}\": {}\nOrientação: verifique se o arquivo existe e se o nome termina com .um.",
             caminho, e
         );
         1
@@ -3519,14 +3522,14 @@ fn verificar_arquivo(caminho: &str) -> i32 {
         Err(c) => return c,
     };
     let pasta = Path::new(caminho)
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
+.parent()
+.filter(|p|!p.as_os_str().is_empty())
+.map(|p| p.to_path_buf())
+.unwrap_or_else(|| PathBuf::from("."));
     let mut visitadas = HashSet::new();
     match verificar_fonte(&fonte, &pasta, &mut visitadas) {
         Ok(()) => {
-            println!("Tudo certo! {} esta escrito direitinho. ✦", caminho);
+            println!("Verificação concluída: {} está sintaticamente correto.", caminho);
             0
         }
         Err(mensagem) => {
@@ -3548,7 +3551,7 @@ fn verificar_fonte(
     for nome in bibliotecas {
         let caminho = encontrar_biblioteca(&nome, pasta_base).ok_or_else(|| {
             format!(
-                "Ops! Nao achei a biblioteca \"{}\" (bibliotecas/{}.um)",
+                "Erro: biblioteca não localizada: \"{}\" (bibliotecas/{}.um)",
                 nome, nome
             )
         })?;
@@ -3557,11 +3560,11 @@ fn verificar_fonte(
             continue;
         }
         let fonte_lib = std::fs::read_to_string(&caminho)
-            .map_err(|e| format!("Ops! Nao consegui ler a biblioteca \"{}\": {}", nome, e))?;
+.map_err(|e| format!("Erro: não foi possível ler a biblioteca \"{}\": {}", nome, e))?;
         let pasta_lib = caminho
-            .parent()
-            .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| pasta_base.to_path_buf());
+.parent()
+.map(|p| p.to_path_buf())
+.unwrap_or_else(|| pasta_base.to_path_buf());
         verificar_fonte(&fonte_lib, &pasta_lib, visitadas)?;
     }
     Ok(())
@@ -3600,14 +3603,14 @@ fn novo_programa(nome: &str) -> i32 {
     };
     if Path::new(&arquivo).exists() {
         eprintln!(
-            "Ops! Ja existe um arquivo chamado \"{}\", nao vou apagar ele.",
+            "Erro: já existe um arquivo denominado \"{}\"; nenhum arquivo foi substituído.",
             arquivo
         );
         return 1;
     }
     let conteudo = "\
--- Meu primeiro programa em Universal Magical (.um) 🩷
--- Roda ele assim: um rodar NOME.um
+-- Primeiro programa em University M+ (UM)
+-- Execução: um rodar NOME.um
 
 a \"fofura\" eh igual a (5)
 a \"chaerin\" existe
@@ -3615,38 +3618,38 @@ adicionar a \"fofura\" a \"chaerin\"
 mudar \"fofura\" a \"1000\"
 -- mostrar (fofura) - de (chaerin)
 
--- Agora conversa com o programa:
+-- Interação com a pessoa usuária:
 a \"nome\" eh igual a (perguntar(\"Qual eh o seu nome?\"))
 mostrar (\"Oi, \" + nome + \"! Que bom te ver aqui.\")
 "
-    .replace("NOME.um", &arquivo);
+.replace("NOME.um", &arquivo);
     match std::fs::write(&arquivo, conteudo) {
         Ok(()) => {
             println!(
-                "Criei o {} pra voce. ✦\nRoda ele assim: um rodar {}",
+                "Arquivo {} criado.\nPara executá-lo: um rodar {}",
                 arquivo, arquivo
             );
             0
         }
         Err(e) => {
-            eprintln!("Ops! Nao consegui criar \"{}\": {}", arquivo, e);
+            eprintln!("Erro: não foi possível criar \"{}\": {}", arquivo, e);
             1
         }
     }
 }
 
-/// Terminal interativo: conversa com a UM, ela lembra das caixinhas.
+/// Terminal interativo da UM, com memória das caixinhas.
 fn conversa() -> i32 {
-    println!("Universal Magical (.um) versao {} 🩷", VERSAO);
-    println!("Conversa comigo: escreve um comando e aperta Enter.");
-    println!("Escreve ajuda pra ver exemplos, caixinhas pra ver suas caixinhas, sair pra ir embora. (help / boxes / exit e ayuda / cajitas / salir tambem valem)");
+    println!("University M+ (UM), versão {}", VERSAO);
+    println!("Terminal interativo. Digite um comando e pressione Enter.");
+    println!("Comandos internos: ajuda, caixinhas e sair. Também são aceitos help, boxes e exit, bem como ayuda, cajitas e salir.");
     let mut interpretador = Interpretador::novo();
     let entrada = std::io::stdin();
     let mut linhas = entrada.lock().lines();
     let mut acumulado = String::new();
     loop {
         if acumulado.is_empty() {
-            print!("✦ ");
+            print!("> ");
         } else {
             print!("... ");
         }
@@ -3662,7 +3665,7 @@ fn conversa() -> i32 {
         if acumulado.is_empty() {
             match norm(&limpa).as_str() {
                 "sair" | "tchau" | "exit" | "quit" | "salir" | "adios" => {
-                    println!("Tchau! Ate a proxima conversa. 🩷");
+                    println!("Sessão encerrada.");
                     break;
                 }
                 "ajuda" | "help" | "ayuda" => {
@@ -3674,7 +3677,7 @@ fn conversa() -> i32 {
                         interpretador.escopos[0].iter().collect();
                     nomes.sort_by(|a, b| a.0.cmp(b.0));
                     if nomes.is_empty() {
-                        println!("(nenhuma caixinha ainda)");
+                        println!("(nenhuma caixinha definida)");
                     }
                     for (nome, celula) in nomes {
                         println!("{} = {}", nome, mostrar_valor(&celula.borrow()));
@@ -3727,8 +3730,8 @@ mod testes {
         let mut interpretador = Interpretador::novo();
         interpretador.ecoar = false;
         interpretador
-            .executar_fonte(fonte)
-            .unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+.executar_fonte(fonte)
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
         interpretador.saida
     }
 
@@ -3737,8 +3740,8 @@ mod testes {
         interpretador.ecoar = false;
         interpretador.respostas = respostas.iter().map(|r| r.to_string()).collect();
         interpretador
-            .executar_fonte(fonte)
-            .unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
+.executar_fonte(fonte)
+.unwrap_or_else(|f| panic!("deu erro: {}", f.texto()));
         interpretador.saida
     }
 
@@ -3888,7 +3891,7 @@ mod testes {
              mostrar (trocar(\"gato preto\", \"preto\", \"rosa\"))\n\
              mostrar (separar(\"a,b,c\", \",\"))\n\
              mostrar (juntar([\"a\", \"b\"], \"-\"))\n\
-             mostrar (contem(\"universal magical\", \"magical\"))\n\
+             mostrar (contem(\"university m+\", \"m+\"))\n\
              mostrar (arredondar(3.14159, 2))\n\
              mostrar (raiz(144))\n\
              mostrar (tipo(5))\n\
@@ -3927,7 +3930,7 @@ mod testes {
         );
         assert_eq!(
             saida,
-            vec!["peguei: deu ruim", "nao da pra dividir por zero"]
+            vec!["peguei: deu ruim", "não é possível dividir por zero"]
         );
     }
 
@@ -3976,12 +3979,12 @@ mod testes {
         let mut interpretador = Interpretador::novo();
         interpretador.ecoar = false;
         let falha = interpretador
-            .executar_fonte("a \"x\" eh igual a (1)\nmostrar (nao_existe)")
-            .unwrap_err();
+.executar_fonte("a \"x\" eh igual a (1)\nmostrar (nao_existe)")
+.unwrap_err();
         assert_eq!(falha.linha(), 2);
         let texto = falha.texto();
         assert!(texto.contains("linha 2"), "{}", texto);
-        assert!(texto.contains("Dica:"), "{}", texto);
+        assert!(texto.contains("Orientação:"), "{}", texto);
     }
 
     #[test]
@@ -4202,7 +4205,7 @@ mod testes {
 
     #[test]
     fn nome_entre_aspas_nunca_e_traduzido() {
-        // Caixinha chamada "the", "show" e "si": o nome fica do jeitinho.
+        // Caixinhas denominadas "the", "show" e "si": os nomes são preservados.
         let saida = rodar(
             "a \"the\" eh igual a (7)\n\
              a \"show\" eh igual a (8)\n\

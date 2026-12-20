@@ -1,18 +1,18 @@
--- Mandando mensagem no Discord com a UM.
+-- Envio de mensagem ao Discord com a UM.
 --
--- Antes de rodar:
---   1. Cria um bot em https://discord.com/developers/applications
---   2. Coloca o token na variavel de ambiente (NUNCA no programa):
+-- Antes da execução:
+--   1. Crie um bot em https://discord.com/developers/applications
+--   2. Defina o token na variável de ambiente, nunca no programa:
 --        export DISCORD_TOKEN="seu-token-aqui"
---   3. Troca o numero abaixo pelo ID do seu canal.
+--   3. Substitua o número abaixo pelo identificador do canal.
 --
--- Pra so conferir se esta escrito certo, sem mandar nada:
+-- Para verificar a sintaxe sem enviar mensagens:
 --   um verificar exemplos/discord.um
 
 usar "discord"
 
 a "canal" eh igual a ("123456789012345678")
-discord_enviar(canal, "Oi! Essa mensagem foi mandada por um programa em Universal Magical (.um) 🩷")
+discord_enviar(canal, "Oi! Essa mensagem foi mandada por um programa em University M+ (UM)")
 mostrar ("Mensagem mandada!")
 
 a "ultimas" eh igual a (discord_ler(canal, 3))

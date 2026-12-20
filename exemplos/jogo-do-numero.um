@@ -1,4 +1,4 @@
--- Um joguinho: adivinhe o numero sorteado de 1 a 10.
+-- Jogo de adivinhação do número sorteado, entre 1 e 10.
 
 a "secreto" eh igual a (sortear(1, 10))
 a "tentativas" eh igual a (0)
@@ -15,4 +15,4 @@ enquanto (nao acertou)
     mostrar ("Menor...")
   fim
 fim
-mostrar ("Acertou em " + texto(tentativas) + " tentativa(s)! 🎉")
+mostrar ("Acertou em " + texto(tentativas) + " tentativa(s)! ")

@@ -1,5 +1,5 @@
--- Banco de dados em arquivo JSON, usando a biblioteca banco.
--- Roda duas vezes seguidas e olha a contagem subir!
+-- Banco de dados em arquivo JSON, com a biblioteca banco.
+-- Execute o programa duas vezes consecutivas e observe o incremento da contagem.
 
 usar "banco"
 

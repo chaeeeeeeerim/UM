@@ -1,7 +1,7 @@
-# Instalador da Universal Magical (.um) para Windows 🩷
+# Instalador da University M+ (UM) para Windows
 #
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1
-#   powershell -ExecutionPolicy Bypass -File .\install.ps1 -Desinstalar
+#   powershell -ExecutionPolicy Bypass -File.\install.ps1
+#   powershell -ExecutionPolicy Bypass -File.\install.ps1 -Desinstalar
 param([switch]$Desinstalar)
 
 $ErrorActionPreference = "Stop"
@@ -13,25 +13,25 @@ $PastaLibs = Join-Path $PastaBin "bibliotecas"
 
 if ($Desinstalar) {
     if (Test-Path $PastaUm) { Remove-Item -Recurse -Force $PastaUm }
-    Write-Host "Pronto, tirei a Universal Magical daqui. Tchau! 🩷"
-    Write-Host "(Se quiser, tira $PastaBin do PATH nas configuracoes do Windows.)"
+    Write-Host "University M+ desinstalada."
+    Write-Host "Se desejar, remova $PastaBin do PATH nas configurações do Windows."
     exit 0
 }
 
-Write-Host "Instalando a Universal Magical (.um) 🩷"
+Write-Host "Instalando a University M+ (UM)..."
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     $CargoHome = Join-Path $HOME ".cargo\bin"
     if (Test-Path (Join-Path $CargoHome "cargo.exe")) {
         $env:PATH = "$CargoHome;$env:PATH"
     } else {
-        Write-Host "Ops! A UM e feita em Rust e precisa do cargo pra compilar."
-        Write-Host "Instala o Rust em https://rustup.rs e roda esse instalador de novo."
+        Write-Host "Erro: a UM é implementada em Rust e requer o cargo para compilação."
+        Write-Host "Instale o Rust em https://rustup.rs e execute este instalador novamente."
         exit 1
     }
 }
 
-Write-Host "Compilando (isso pode demorar um pouquinho na primeira vez)..."
+Write-Host "Compilando. O processo pode levar algum tempo na primeira execução..."
 cargo build --release
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -40,16 +40,16 @@ New-Item -ItemType Directory -Force -Path $PastaLibs | Out-Null
 Copy-Item "target\release\um.exe" (Join-Path $PastaBin "um.exe") -Force
 Copy-Item "bibliotecas\*.um" $PastaLibs -Force
 
-# Coloca a pasta no PATH do usuario, se ainda nao estiver
+# Adiciona o diretório ao PATH do usuário, se ainda não constar.
 $PathUsuario = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($PathUsuario -notlike "*$PastaBin*") {
     [Environment]::SetEnvironmentVariable("Path", "$PathUsuario;$PastaBin", "User")
-    Write-Host "Adicionei $PastaBin ao seu PATH."
+    Write-Host "O diretório $PastaBin foi adicionado ao PATH."
 }
 
 Write-Host ""
-Write-Host "Pronto! A Universal Magical foi instalada. ✦"
-Write-Host "Fecha e abre o terminal de novo, depois testa:"
+Write-Host "University M+ instalada com sucesso."
+Write-Host "Reinicie o terminal e execute os comandos de verificação:"
 Write-Host "  um --ajuda"
 Write-Host "  um rodar exemplos\fofura.um"
-Write-Host "  um            (conversa com a UM)"
+Write-Host "  um            (terminal interativo)"

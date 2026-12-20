@@ -1,7 +1,7 @@
--- O primeiro programa da Universal Magical, escrito pelo Andrew. 🩷
--- A fofura comeca valendo 5, entra na chaerin, muda pra 1000,
--- e a chaerin enxerga o valor novo, porque adicionar LIGA a caixinha
--- dentro da fichinha (nao faz copia). A resposta eh 1000.
+-- Primeiro programa da University M+ (UM), escrito por Andrew.
+-- A caixinha fofura inicia com o valor 5, é vinculada à fichinha chaerin
+-- e passa ao valor 1000. Como adicionar vincula a caixinha, sem criar
+-- cópia, a fichinha reflete o novo valor. A saída é 1000.
 
 a "fofura" eh igual a (5)
 a "chaerin" existe
