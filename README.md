@@ -31,7 +31,7 @@ pkg update
 pkg install git rust curl
 git clone https://github.com/chaeeeeeeerim/UM.git
 cd UM
-./install.sh
+bash install.sh
 um rodar exemplos/fofura.um
 ```
 
@@ -51,7 +51,7 @@ um --ajuda              # mostra tudo que ela sabe fazer
 ```bash
 git clone https://github.com/chaeeeeeeerim/UM.git
 cd UM
-./install.sh
+bash install.sh
 um rodar exemplos/fofura.um
 ```
 
@@ -74,7 +74,7 @@ Fecha e abre o terminal, depois: `um rodar exemplos\fofura.um`
 ## Desinstalar
 
 ```bash
-./install.sh --desinstalar    # Termux e Linux
+bash install.sh --desinstalar    # Termux e Linux
 ```
 
 ```powershell

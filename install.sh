@@ -2,10 +2,10 @@
 # Instalador da Universal Magical (.um) 🩷
 # Funciona no Termux (Android) e em qualquer terminal Linux.
 #
-#   ./install.sh              instala a UM
-#   ./install.sh --desinstalar  tira a UM do aparelho
+#   bash install.sh              instala a UM
+#   bash install.sh --desinstalar  tira a UM do aparelho
 #
-# Pra instalar numa pasta específica (teste): UM_PREFIX=/tmp/um-teste ./install.sh
+# Pra instalar numa pasta específica (teste): UM_PREFIX=/tmp/um-teste bash install.sh
 set -e
 
 cd "$(dirname "$0")"
@@ -55,7 +55,7 @@ if ! command -v cargo >/dev/null 2>&1; then
     echo "Instala o Rust assim:"
     echo "  Termux:  pkg install rust"
     echo "  Linux:   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh"
-    echo "Depois roda ./install.sh de novo."
+    echo "Depois roda bash install.sh de novo."
     exit 1
   fi
 fi

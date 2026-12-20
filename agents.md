@@ -74,7 +74,7 @@ cargo build --release      # binário em target/release/um
 ./target/release/um rodar exemplos/fofura.um     # tem que sair 1000
 ./target/release/um verificar exemplos/discord.um
 bash -n install.sh         # confere a sintaxe do instalador
-UM_PREFIX=/tmp/um-teste ./install.sh   # instalação de teste numa pasta
+UM_PREFIX=/tmp/um-teste bash install.sh   # instalação de teste numa pasta
 ```
 
 ## Decisões de desenho (pra não desfazer sem querer)
