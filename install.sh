@@ -2,7 +2,7 @@
 # Instalador da University M+ (UM)
 # Compatível com o Termux (Android) e com terminais Linux.
 #
-# O procedimento padrão é leve: obtém o executável pronto (menos de 1 MB),
+# O procedimento padrão é leve: obtém o executável pronto (cerca de 1 MB),
 # verifica a assinatura SHA-256 e realiza a instalação. O Rust não é
 # necessário; a compilação no aparelho requeria aproximadamente 621 MB.
 #
@@ -16,13 +16,13 @@ set -e
 
 cd "$(dirname "$0")"
 
-VERSAO="0.4.0"
+VERSAO="0.5.0"
 BASE_RELEASE="https://github.com/chaeeeeeeerim/UM/releases/download/v$VERSAO"
 
-# Assinaturas SHA-256 dos executáveis da release v0.4.0.
+# Assinaturas SHA-256 dos executáveis da release v0.5.0.
 # Se o arquivo obtido for diferente do esperado, a instalação é interrompida.
-SHA_TERMUX_AARCH64="ecd33e705467d3f7baf7a11ee049eb1d1179dac0f1b5e5256f94ee132c7da0e0"
-SHA_LINUX_X86_64="949f6dbabdf8d822d965f6863198787854c1675514293579a01513bd9960af96"
+SHA_TERMUX_AARCH64="05dec1d84a428ac92f7793e971d68e791f4fd94672be2092cfa1db1693338e12"
+SHA_LINUX_X86_64="cd694789279a0244931dc0c5c88d27162712a579464ffd7415f3a929ab19f873"
 
 # --- onde instalar -------------------------------------------------------
 EH_TERMUX=""
@@ -102,7 +102,7 @@ instala_compilando() {
   chmod +x "$PASTA_BIN/um"
   cp bibliotecas/*.um "$PASTA_LIBS/"
   # Extensões próprias em arquivo (extensoes/*.um), se existirem; as
-  # oficiais estilo e servidor são nativas do executável.
+  # oficiais estilo, servidor e unispeak são nativas do executável.
   if [ -d extensoes ]; then cp extensoes/*.um "$PASTA_EXTS/" 2>/dev/null || true; fi
 }
 
@@ -141,7 +141,7 @@ instala_baixando() {
         return 1
       fi
     fi
-    echo "Obtendo o executável pronto ($ARQ, menos de 1 MB)..."
+    echo "Obtendo o executável pronto ($ARQ, cerca de 1 MB)..."
     if ! curl -fL --progress-bar -o "$TMP_BIN" "$BASE_RELEASE/$ARQ"; then
       echo "Erro: o download não foi concluído."
       return 1

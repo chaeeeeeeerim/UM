@@ -1,0 +1,895 @@
+/* Univerdroid — interpretador da University M+ (UM) em JavaScript.
+   Nucleo compativel com UM 0.5.0: caixinhas/fichinhas ligadas, listas de 1,
+   mapas/JSON, magias/recursao, tentar/pegar, perguntar, utilidades,
+   importar bibliotecas, extensoes estilo/servidor/unispeak, conversa
+   natural e aliases EN/ES (+ FR/DE/IT/NL via UniSpeakEngine).
+   Reutilizavel fora do Android: const {criarUM} = require('./um.js') */
+(function (global) {
+'use strict';
+const VERSAO_UM = '0.5.0';
+const NUCLEO = 5; // nucleo_minimo inteiro do manifesto (0.5.x -> 5)
+
+function semAcento(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
+class ErroUM extends Error{constructor(msg,linha){super(msg);this.linha=linha;}}
+class Devolver{constructor(v){this.v=v;}}
+class Parar{} class Continuar{}
+
+/* ---------------- UniSpeakEngine: mapas embutidos FR/DE/IT/NL -------- */
+const UNISPEAK_EMBUTIDO = {
+ fr:{'afficher':'mostrar','montrer':'mostrar','si':'se','alors':'então','sinon':'senão','fin':'fim',
+  'tant que':'enquanto','répéter':'repetir','repeter':'repetir','fois':'vezes','pour chaque':'para cada',
+  'dans':'em','magie':'magia','retourner':'devolver','essayer':'tentar','attraper':'pegar',
+  'demander':'perguntar','importer':'importar','ajouter':'adicionar','changer':'mudar','existe':'existe',
+  'est égal à':'eh igual a','est egale a':'eh igual a','égal à':'eh igual a','plus grand que':'maior que',
+  'plus petit que':'menor que','différent de':'diferente de','et':'e','ou':'ou','non':'nao','oui':'sim',
+  'vrai':'sim','faux':'nao','rien':'nada','arrêter':'parar','continuer':'continuar','la':'a','le':'a','à':'a',
+  'de':'de','créer':'criar','une':'uma','boîte':'caixinha','boite':'caixinha','appelée':'chamada','avec la valeur':'com o valor',
+  'plus grand ou égal à':'maior ou igual a','plus petit ou égal à':'menor ou igual a'},
+ de:{'zeigen':'mostrar','wenn':'se','dann':'então','sonst':'senão','ende':'fim','während':'enquanto',
+  'wiederholen':'repetir','mal':'vezes','für jedes':'para cada','für jede':'para cada','in':'em',
+  'zauber':'magia','magie':'magia','zurückgeben':'devolver','versuchen':'tentar','fangen':'pegar',
+  'fragen':'perguntar','importieren':'importar','hinzufügen':'adicionar','ändern':'mudar','existiert':'existe',
+  'ist gleich':'eh igual a','größer als':'maior que','kleiner als':'menor que','verschieden von':'diferente de',
+  'und':'e','oder':'ou','nicht':'nao','ja':'sim','nein':'nao','nichts':'nada','stopp':'parar','weiter':'continuar',
+  'von':'de','die':'a','der':'a','das':'a','zu':'a','größer oder gleich':'maior ou igual a','kleiner oder gleich':'menor ou igual a'},
+ it:{'mostrare':'mostrar','se':'se','allora':'então','altrimenti':'senão','fine':'fim','mentre':'enquanto',
+  'ripetere':'repetir','volte':'vezes','per ogni':'para cada','in':'em','magia':'magia','restituire':'devolver',
+  'provare':'tentar','catturare':'pegar','chiedere':'perguntar','importare':'importar','aggiungere':'adicionar',
+  'cambiare':'mudar','esiste':'existe','è uguale a':'eh igual a','e uguale a':'eh igual a','uguale a':'eh igual a',
+  'maggiore di':'maior que','minore di':'menor que','diverso da':'diferente de','e':'e','o':'ou','non':'nao',
+  'sì':'sim','si':'sim','niente':'nada','fermare':'parar','continuare':'continuar','di':'de','la':'a','il':'a','a':'a',
+  'maggiore o uguale a':'maior ou igual a','minore o uguale a':'menor ou igual a'},
+ nl:{'tonen':'mostrar','laten zien':'mostrar','als':'se','dan':'então','anders':'senão','einde':'fim',
+  'terwijl':'enquanto','herhalen':'repetir','keer':'vezes','voor elke':'para cada','voor elk':'para cada','in':'em',
+  'magie':'magia','teruggeven':'devolver','proberen':'tentar','vangen':'pegar','vragen':'perguntar',
+  'importeren':'importar','toevoegen':'adicionar','veranderen':'mudar','bestaat':'existe',
+  'is gelijk aan':'eh igual a','groter dan':'maior que','kleiner dan':'menor que','verschillend van':'diferente de',
+  'en':'e','of':'ou','niet':'nao','ja':'sim','nee':'nao','niets':'nada','stoppen':'parar','doorgaan':'continuar',
+  'van':'de','de':'a','het':'a','aan':'a','groter of gelijk aan':'maior ou igual a','kleiner of gelijk aan':'menor ou igual a'}
+};
+/* Aceita formatos tolerantes do unispeak.json baixado:
+   {linguas:{fr:{palavra:canonico}}}, {mapas:{...}}, {fr:{...}},
+   {linguas:{fr:{palavras:{...}}}} — valores sempre texto. */
+function normalizarUnispeak(json){
+  const saida={};
+  if(!json||typeof json!=='object')return saida;
+  const raiz=json.linguas||json.mapas||json.languages||json;
+  for(const lang of Object.keys(raiz)){
+    let mapa=raiz[lang];
+    if(!mapa||typeof mapa!=='object')continue;
+    const codigo=(typeof mapa.codigo==='string'?mapa.codigo:semAcento(lang)).slice(0,2);
+    const junto={};
+    for(const parte of [mapa.frases,mapa.palavras,mapa.words,mapa])
+      if(parte&&typeof parte==='object')
+        for(const k of Object.keys(parte)) if(typeof parte[k]==='string') junto[k]=parte[k];
+    saida[codigo]=junto;
+  }
+  return saida;
+}
+function mapaUnispeakCompleto(baixado){
+  const extra=normalizarUnispeak(baixado); const junto={};
+  for(const lang of new Set([...Object.keys(UNISPEAK_EMBUTIDO),...Object.keys(extra)]))
+    junto[lang]=Object.assign({},UNISPEAK_EMBUTIDO[lang]||{},extra[lang]||{});
+  return junto;
+}
+/* Traduz palavras fora de aspas. Frases longas primeiro. */
+function detectarLingua(linha,mapas){
+  const palavras=linha.replace(/"[^"]*"|'[^']*'/g,' ').split(/[^\p{L}]+/u).filter(Boolean).map(semAcento);
+  let melhor=null,melhorPontos=0;
+  for(const lang of Object.keys(mapas)){
+    let pontos=0;
+    for(const k of Object.keys(mapas[lang])){
+      const alvo=semAcento(k).split(/\s+/);
+      for(let i=0;i+alvo.length<=palavras.length;i++)
+        if(alvo.every((w,j)=>palavras[i+j]===w))pontos+=alvo.length*2;
+    }
+    if(pontos>melhorPontos){melhorPontos=pontos;melhor=lang;}
+  }
+  return melhorPontos>0?melhor:null;
+}
+function traduzirLinha(linha,mapas,lingua){
+  if(!lingua)lingua=detectarLingua(linha,mapas);
+  if(lingua&&mapas[lingua])mapas={[lingua]:mapas[lingua]};
+  // separa trechos entre aspas
+  const partes=[]; let atual='',aspas=null;
+  for(let i=0;i<linha.length;i++){const c=linha[i];
+    if(aspas){atual+=c; if(c===aspas&&linha[i-1]!=='\\'){partes.push({t:atual,aspas:true});atual='';aspas=null;}}
+    else if(c==='"'||c==="'"){if(atual)partes.push({t:atual}); atual=c; aspas=c;}
+    else atual+=c;}
+  if(atual)partes.push({t:atual,aspas:!!aspas});
+  // tabela achatada ordenada por tamanho
+  const tabela=[];
+  for(const lang of Object.keys(mapas)) for(const k of Object.keys(mapas[lang]))
+    tabela.push([semAcento(k),mapas[lang][k]]);
+  tabela.sort((a,b)=>b[0].length-a[0].length);
+  const substituicoes=[];
+  return partes.map(p=>{
+    if(p.aspas)return p.t;
+    let texto=' '+p.t+' ';
+    for(const [de,para] of tabela){
+      // casa sem acento preservando o resto: compara palavra a palavra
+      const palavras=texto.split(/(\s+)/);
+      const alvo=de.split(/\s+/);
+      for(let i=0;i<palavras.length;i++){
+        if(/^\s+$/.test(palavras[i])||!palavras[i])continue;
+        // tenta casar sequencia de palavras (separadas por um espaco simples no split)
+        let ok=true,idx=i,conta=0;
+        while(conta<alvo.length){
+          if(idx>=palavras.length){ok=false;break;}
+          if(/^\s+$/.test(palavras[idx])){idx++;continue;}
+          const limpa=palavras[idx].replace(/^[(]+|[),]+$/g,'');
+          if(semAcento(limpa)!==alvo[conta]){ok=false;break;}
+          conta++; idx++;
+        }
+        if(ok&&conta===alvo.length){
+          const primeira=palavras[i];
+          const prefixo=(primeira.match(/^[(]+/)||[''])[0];
+          const ultima=palavras[idx-1];
+          const sufixo=(ultima.match(/[),]+$/)||[''])[0];
+          substituicoes.push(para);
+          palavras.splice(i,idx-i,prefixo+'\u0001'+(substituicoes.length-1)+'\u0002'+sufixo);
+        }
+      }
+      texto=palavras.join('');
+    }
+    return texto.slice(1,-1).replace(/\u0001(\d+)\u0002/g,(m,n)=>substituicoes[Number(n)]);
+  }).join('');
+}
+
+/* ---------------- valores ---------------- */
+function ehFicha(v){return v&&typeof v==='object'&&v.__ficha;}
+function ehMapa(v){return v&&typeof v==='object'&&v.__mapa;}
+function novoMapa(obj){const m={__mapa:true,entradas:new Map()};if(obj)for(const k of Object.keys(obj))m.entradas.set(k,obj[k]);return m;}
+function paraJS(v){
+  if(ehMapa(v)){const o={};for(const[k,val]of v.entradas)o[k]=paraJS(val);return o;}
+  if(ehFicha(v)){const o={};for(const[k,b]of v.campos)o[k]=paraJS(b.valor);return o;}
+  if(Array.isArray(v))return v.map(paraJS);
+  return v===undefined?null:v;
+}
+function deJS(v){
+  if(Array.isArray(v))return v.map(deJS);
+  if(v&&typeof v==='object'){const m=novoMapa();for(const k of Object.keys(v))m.entradas.set(k,deJS(v[k]));return m;}
+  return v===undefined?null:v;
+}
+function mostrarValor(v){
+  if(v===null||v===undefined)return'nada';
+  if(v===true)return'sim'; if(v===false)return'nao';
+  if(typeof v==='number')return Number.isInteger(v)?String(v):String(Math.round(v*1e10)/1e10);
+  if(typeof v==='string')return v;
+  if(Array.isArray(v))return'['+v.map(x=>typeof x==='string'?'"'+x+'"':mostrarValor(x)).join(', ')+']';
+  if(ehFicha(v)){const ps=[...v.campos].map(([k,b])=>k+': '+(typeof b.valor==='string'?'"'+b.valor+'"':mostrarValor(b.valor)));
+    return v.nome+' { '+ps.join(', ')+(ps.length?' ':'')+'}';}
+  if(ehMapa(v)){const ps=[...v.entradas].map(([k,val])=>k+': '+(typeof val==='string'?'"'+val+'"':mostrarValor(val)));
+    return'{ '+ps.join(', ')+(ps.length?' ':'')+'}';}
+  if(v&&v.__pagina)return'pagina "'+v.titulo+'"';
+  if(v&&v.__elemento)return'elemento '+v.tipo;
+  return String(v);
+}
+function verdade(v){return !(v===false||v===null||v===undefined||v===0||v==='');}
+function iguais(a,b){
+  if(Array.isArray(a)&&Array.isArray(b))return a.length===b.length&&a.every((x,i)=>iguais(x,b[i]));
+  if(ehMapa(a)&&ehMapa(b))return JSON.stringify(paraJS(a))===JSON.stringify(paraJS(b));
+  return a===b;
+}
+
+/* ---------------- tokenizador de expressao ---------------- */
+function tokenizar(s,linha){
+  const toks=[];let i=0;
+  while(i<s.length){const c=s[i];
+    if(/\s/.test(c)){i++;continue;}
+    if(c==='"'||c==="'"){let j=i+1,out='';while(j<s.length&&s[j]!==c){if(s[j]==='\\'&&j+1<s.length){const n=s[j+1];out+=n==='n'?'\n':n==='t'?'\t':n;j+=2;}else out+=s[j++];}
+      if(j>=s.length)throw new ErroUM('Texto sem fechar as aspas. Dica: feche com '+c,linha);
+      toks.push({t:'texto',v:out});i=j+1;continue;}
+    if(/[0-9]/.test(c)){let j=i;while(j<s.length&&/[0-9.]/.test(s[j]))j++;toks.push({t:'numero',v:parseFloat(s.slice(i,j))});i=j;continue;}
+    if(/[\p{L}_]/u.test(c)){let j=i;while(j<s.length&&/[\p{L}\p{N}_]/u.test(s[j]))j++;toks.push({t:'nome',v:s.slice(i,j)});i=j;continue;}
+    const dois=s.slice(i,i+2);
+    if(['==','!=','>=','<='].includes(dois)){toks.push({t:'op',v:dois});i+=2;continue;}
+    if('+-*/%()[]{},:.<>=!'.includes(c)){toks.push({t:'op',v:c});i++;continue;}
+    throw new ErroUM('Caractere estranho: "'+c+'"',linha);
+  }
+  toks.push({t:'fim'});return toks;
+}
+const FRASES_COMP=[
+ [['maior','ou','igual','a'],'>='],[['menor','ou','igual','a'],'<='],
+ [['greater','or','equal','to'],'>='],[['less','or','equal','to'],'<='],
+ [['mayor','o','igual','a'],'>='],[['menor','o','igual','a'],'<='],
+ [['eh','igual','a'],'=='],[['e','igual','a'],'=='],[['igual','a'],'=='],
+ [['is','equal','to'],'=='],[['is','equal','a'],'=='],[['equal','to'],'=='],
+ [['es','igual','a'],'=='],[['maior','que'],'>'],[['menor','que'],'<'],
+ [['greater','than'],'>'],[['less','than'],'<'],[['mayor','que'],'>'],[['menor','que'],'<'],
+ [['is','greater','than'],'>'],[['is','less','than'],'<'],[['es','mayor','que'],'>'],[['es','menor','que'],'<'],
+ [['is','greater','or','equal','to'],'>='],[['is','less','or','equal','to'],'<='],
+ [['diferente','de'],'!='],[['different','from'],'!='],[['diferente','a'],'!='],
+ [['maior','ou','igual'],'>='],[['menor','ou','igual'],'<=']
+];
+class ParserExpr{
+  constructor(s,linha){this.toks=tokenizar(s,linha);this.i=0;this.linha=linha;}
+  peek(k){return this.toks[this.i+(k||0)]||{t:'fim'};}
+  next(){return this.toks[this.i++];}
+  erro(m){throw new ErroUM(m,this.linha);}
+  nomeEh(palavras){ // palavras sem acento, a partir do cursor
+    for(let k=0;k<palavras.length;k++){const t=this.peek(k);
+      if(t.t!=='nome'||semAcento(t.v)!==palavras[k])return false;}return true;}
+  parse(){const e=this.ou();if(this.peek().t!=='fim')this.erro('Nao entendi o fim da expressao perto de "'+(this.peek().v||'')+'".');return e;}
+  ou(){let e=this.e();while(this.nomeEh(['ou'])||this.nomeEh(['or'])||this.nomeEh(['o'])&&false){this.next();e={k:'ou',a:e,b:this.e()};}return e;}
+  e(){let e=this.comp();while(this.nomeEh(['e'])||this.nomeEh(['and'])||this.nomeEh(['y'])){this.next();e={k:'e',a:e,b:this.comp()};}return e;}
+  comp(){let e=this.soma();
+    for(;;){let op=null;
+      for(const[frase,o]of FRASES_COMP)if(this.nomeEh(frase)){op=o;this.i+=frase.length;break;}
+      if(!op&&this.peek().t==='op'&&['==','!=','>=','<=','>','<'].includes(this.peek().v))op=this.next().v;
+      if(!op)return e;
+      e={k:'comp',op,a:e,b:this.soma()};}
+  }
+  soma(){let e=this.prod();while(this.peek().t==='op'&&(this.peek().v==='+'||this.peek().v==='-')){
+      // "(campo) - de (ficha)" ja tratado no primario; aqui '-' e conta
+      const op=this.next().v;e={k:'bin',op,a:e,b:this.prod()};}return e;}
+  prod(){let e=this.unario();while(this.peek().t==='op'&&['*','/','%'].includes(this.peek().v)){
+      const op=this.next().v;e={k:'bin',op,a:e,b:this.unario()};}return e;}
+  unario(){
+    if(this.peek().t==='op'&&this.peek().v==='-'){this.next();return{k:'neg',a:this.unario()};}
+    if(this.nomeEh(['nao'])||this.nomeEh(['not'])||this.nomeEh(['no'])){this.next();return{k:'nao',a:this.unario()};}
+    return this.posfixo();
+  }
+  posfixo(){let e=this.primario();
+    for(;;){
+      if(this.peek().t==='op'&&this.peek().v==='['){this.next();const idx=this.ou();
+        if(!(this.peek().t==='op'&&this.peek().v===']'))this.erro('Faltou fechar o colchete ].');this.next();
+        e={k:'indice',a:e,b:idx};continue;}
+      if(this.peek().t==='op'&&this.peek().v==='.'){this.next();const n=this.next();
+        if(n.t!=='nome')this.erro('Depois do ponto vem o nome do campo.');e={k:'campo',a:e,nome:n.v};continue;}
+      break;}
+    return e;
+  }
+  primario(){
+    const t=this.next();
+    if(t.t==='numero')return{k:'lit',v:t.v};
+    if(t.t==='texto')return{k:'lit',v:t.v};
+    if(t.t==='op'&&t.v==='('){
+      // (campo) - de (ficha)
+      if(this.peek().t==='nome'&&this.peek(1).t==='op'&&this.peek(1).v===')'&&
+         this.peek(2).t==='op'&&this.peek(2).v==='-'&&this.peek(3).t==='nome'&&
+         ['de','from'].includes(semAcento(this.peek(3).v))){
+        const campo=this.next().v;this.next();this.next();this.next();
+        return{k:'campo',a:this.unario(),nome:campo};
+      }
+      const e=this.ou();
+      // virgula decimal: (3,5)
+      if(e.k==='lit'&&typeof e.v==='number'&&this.peek().t==='op'&&this.peek().v===','&&
+         this.peek(1).t==='numero'&&this.peek(2).t==='op'&&this.peek(2).v===')'){
+        this.next();const dec=this.next().v;this.next();
+        return{k:'lit',v:parseFloat(String(e.v)+'.'+String(dec).padStart(1,'0'))};
+      }
+      if(!(this.peek().t==='op'&&this.peek().v===')'))this.erro('Faltou fechar o parentese ).');
+      this.next();return e;
+    }
+    if(t.t==='op'&&t.v==='['){const itens=[];
+      if(!(this.peek().t==='op'&&this.peek().v===']')){itens.push(this.ou());
+        while(this.peek().t==='op'&&this.peek().v===','){this.next();itens.push(this.ou());}}
+      if(!(this.peek().t==='op'&&this.peek().v===']'))this.erro('Faltou fechar a lista ].');
+      this.next();return{k:'lista',itens};}
+    if(t.t==='op'&&t.v==='{'){const pares=[];
+      if(!(this.peek().t==='op'&&this.peek().v==='}')){
+        for(;;){const chave=this.next();
+          if(chave.t!=='texto'&&chave.t!=='nome')this.erro('No mapa, a chave vai entre aspas: {"nome": valor}');
+          if(!(this.peek().t==='op'&&this.peek().v===':'))this.erro('No mapa faltou os dois pontos: {"nome": valor}');
+          this.next();pares.push([chave.v,this.ou()]);
+          if(this.peek().t==='op'&&this.peek().v===','){this.next();continue;}break;}}
+      if(!(this.peek().t==='op'&&this.peek().v==='}'))this.erro('Faltou fechar o mapa }.');
+      this.next();return{k:'mapa',pares};}
+    if(t.t==='nome'){
+      const n=semAcento(t.v);
+      if(['sim','verdadeiro','yes','true','si'].includes(n))return{k:'lit',v:true};
+      if(['nao','falso','no','false'].includes(n))return{k:'lit',v:false};
+      if(['nada','nothing','none','ninguno'].includes(n))return{k:'lit',v:null};
+      if(this.peek().t==='op'&&this.peek().v==='('){this.next();const args=[];
+        if(!(this.peek().t==='op'&&this.peek().v===')')){args.push(this.ou());
+          while(this.peek().t==='op'&&this.peek().v===','){this.next();args.push(this.ou());}}
+        if(!(this.peek().t==='op'&&this.peek().v===')'))this.erro('Faltou fechar o parentese da chamada '+t.v+'(...).');
+        this.next();return{k:'chamada',nome:t.v,args};}
+      return{k:'var',nome:t.v};
+    }
+    this.erro('Expressao incompleta ou estranha perto de "'+(t.v||'fim')+'".');
+  }
+}
+function parseExpr(s,linha){return new ParserExpr(s,linha).parse();}
+
+/* ---------------- conversa natural -> UM classica ---------------- */
+function conversaParaUM(linha){
+  const t=linha.trim();
+  let m;
+  // saudacao/pedido antes do comando: "oi, cria...", "por favor, mostra..."
+  m=t.match(/^(?:oi|ola|olá|ei|opa|por\s+favor|me)\s*,\s*(.+)$/i);
+  if(m)return conversaParaUM(m[1]);
+  if(/^(oi|ola|olá|ei|opa)[!.]*$/i.test(t))
+    return ['mostrar ("Oi! Que bom te ver. Cria uma caixinha, pede pra eu mostrar, ou escreve do seu jeito que eu tento entender.")'];
+  if(/^(obrigado|obrigada|valeu)[!.]*$/i.test(t))
+    return ['mostrar ("De nada! Foi um prazer conversar com voce.")'];
+  if(/^(tchau|adeus)[!.]*$/i.test(t))
+    return ['mostrar ("Tchau! Ate a proxima conversa.")'];
+  m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?caixinha\s+(?:chamad[ao]\s+)?"([^"]+)"\s+(?:com\s+o\s+valor|com\s+a\s+valor|valendo|com|de|igual\s+a)\s+(.+)$/i);
+  if(m)return['a "'+m[1]+'" eh igual a ('+m[2].replace(/[.]$/,'')+')'];
+  m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?fichinha\s+(?:chamad[ao]\s+)?"([^"]+)"/i);
+  if(m)return['a "'+m[1]+'" existe'];
+  m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?lista\s+(?:chamad[ao]\s+)?"([^"]+)"\s+com\s+(.+)$/i);
+  if(m)return['a "'+m[1]+'" eh igual a (['+m[2].replace(/[.]$/,'')+'])'];
+  m=t.match(/^cria(?:r)?\s+(?:uma?\s+)?lista\s+(?:chamad[ao]\s+)?"([^"]+)"\s*[!.]?$/i);
+  if(m)return['a "'+m[1]+'" eh igual a ([])'];
+  m=t.match(/^adiciona\s+(.+?)\s+na\s+lista\s+"([^"]+)"/i);
+  if(m)return['adicionar ('+m[1]+') em "'+m[2]+'"'];
+  m=t.match(/^para\s+cada\s+"?([\p{L}_][\p{L}\p{N}_]*)"?\s+da\s+lista\s+"?([\p{L}_][\p{L}\p{N}_]*)"?\s*:\s*(.+)$/iu);
+  if(m)return['para cada "'+m[1]+'" em "'+m[2]+'"'].concat(conversaParaUM(m[3])).concat(['fim']);
+  m=t.match(/^(aumenta|diminui)\s+(?:o\s+|a\s+)?"?([\p{L}_][\p{L}\p{N}_]*)"?\s+em\s+(.+)$/iu);
+  if(m)return['mudar "'+m[2]+'" para ('+m[2]+(m[1].toLowerCase()==='aumenta'?' + ':' - ')+m[3].replace(/[.]$/,'')+')'];
+  m=t.match(/^guarda\s+(.+?)\s+em\s+"([^"]+)"/i);
+  if(m)return['a "'+m[2]+'" eh igual a ('+m[1]+')'];
+  m=t.match(/^apaga\s+(?:a\s+caixinha\s+|o\s+|a\s+)?"([^"]+)"/i);
+  if(m)return['a "'+m[1]+'" eh igual a (nada)'];
+  m=t.match(/^pergunta\s+"([^"]+)"\s+e\s+guarda\s+(?:em|na\s+caixinha|no)\s+"([^"]+)"/i);
+  if(m)return['a "'+m[2]+'" eh igual a (perguntar("'+m[1]+'"))'];
+  m=t.match(/^repete\s+(\d+)\s+(?:vezes|fois|mal|volte|keer)\s*:\s*(.+)$/i);
+  if(m)return['repetir ('+m[1]+') vezes'].concat(conversaParaUM(m[2])).concat(['fim']);
+  m=t.match(/^repete\s+(\d+)\s+(?:vezes|fois|mal|volte|keer)\s*$/i);
+  if(m)return['repetir ('+m[1]+') vezes'];
+  m=t.match(/^se\s+(.+?),\s*(mostra|mostrar)\s+(.+)$/i);
+  if(m){let cond=m[1].trim();
+    cond=cond.replace(/^(o|a)\s+/i,'').replace(/\s+for\s+/i,' ')
+      .replace(/\s+(?:eh|é|e)\s+(maior|menor|igual|diferente)\b/i,' $1').replace(/\s+(?:eh|é|e)$/i,'');
+    return['se ('+cond+') então'].concat(conversaParaUM('mostra '+m[3])).concat(['fim']);}
+  m=t.match(/^muda\s+(?:o\s+|a\s+)?"?([\p{L}_][\p{L}\p{N}_]*)"?\s+para\s+(.+)$/iu);
+  if(m)return['mudar "'+m[1]+'" para ('+m[2].replace(/[.]$/,'')+')'];
+  m=t.match(/^mostra\s+(?:o\s+|a\s+)?([\p{L}_][\p{L}\p{N}_]*)\s*[!.]?$/iu);
+  if(m)return['mostrar ('+m[1]+')'];
+  m=t.match(/^mostra\s+(".*")\s*[!.]?$/i);
+  if(m)return['mostrar ('+m[1]+')'];
+  m=t.match(/^mostra\s+(.+)$/i);
+  if(m&&!/^\(/.test(m[1]))return['mostrar ('+m[1].replace(/[.]$/,'')+')'];
+  m=t.match(/^quanto\s+(?:é|eh|e)\s+(.+?)\??$/i);
+  if(m)return['mostrar ('+m[1]+')'];
+  m=t.match(/^adiciona\s+(?:a\s+caixinha\s+|a\s+)?"([^"]+)"\s+(?:na|à|a|para\s+o|para\s+a)\s+(?:fichinha\s+|a\s+)?"([^"]+)"/i);
+  if(m)return['adicionar a "'+m[1]+'" a "'+m[2]+'"'];
+  return[linha];
+}
+
+/* ---------------- estilo (extensao) ---------------- */
+const CORES={rosa:'#ff8fab',rosa_claro:'#ffe3ec',rosa_choque:'#ff2e88',vermelho:'#e63946',azul:'#2f6fed',
+ azul_claro:'#a8d8ff',verde:'#2fa84f',amarelo:'#ffd23f',roxo:'#7b2ff7',laranja:'#ff8c42',marrom:'#8b5a2b',
+ dourado:'#d4af37',preto:'#111111',branco:'#ffffff',cinza:'#8a8a8a',transparente:'transparent'};
+const PROPS={cor:'color',fundo:'background',imagem_fundo:'background-image',tamanho:'font-size',fonte:'font-family',
+ alinhamento:'text-align',largura:'width',altura:'height',largura_maxima:'max-width',largura_minima:'min-width',
+ altura_maxima:'max-height',altura_minima:'min-height',margem:'margin',preenchimento:'padding',cantos:'border-radius',
+ borda:'border',sombra:'box-shadow',peso:'font-weight',posicao:'position',exibicao:'display',
+ espacamento_entre:'gap',espacamento_letras:'letter-spacing',altura_linha:'line-height',estilo_fonte:'font-style',
+ decoracao:'text-decoration',opacidade:'opacity',cursor:'cursor',transbordo:'overflow',alinhar_itens:'align-items',
+ justificar:'justify-content',direcao:'flex-direction',flexivel:'flex'};
+const VALORES={centro:'center',esquerda:'left',direita:'right',negrito:'bold',italico:'italic',normal:'normal'};
+function escaparHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function corCSS(v){const n=semAcento(String(v)).replace(/\s+/g,'_');return CORES[n]||String(v);}
+function paginaParaHtml(pag){
+  let n=0;const regras=['body{margin:0;font-family:system-ui,sans-serif;background:'+(pag.fundo||'#ffffff')+';color:'+(pag.texto||'#111111')+'}',
+    '.um-pagina{max-width:720px;margin:0 auto;padding:24px 16px}'];
+  function render(el){
+    n++;const cls='um-elemento-'+n;
+    const st=Object.entries(el.estilos||{}).map(([k,v])=>k+':'+v).join(';');
+    if(st)regras.push('.'+cls+'{'+st+'}');
+    const filhos=(el.filhos||[]).map(render).join('\n');
+    const txt=escaparHtml(el.texto||'');
+    switch(el.tipo){
+      case 'titulo':return '<h1 class="'+cls+'">'+txt+'</h1>';
+      case 'subtitulo':return '<h2 class="'+cls+'">'+txt+'</h2>';
+      case 'texto':return '<p class="'+cls+'">'+txt+'</p>';
+      case 'botao':return '<button class="'+cls+'">'+txt+'</button>';
+      case 'caixa':return '<div class="'+cls+'">'+(txt?'<p>'+txt+'</p>':'')+filhos+'</div>';
+      case 'imagem':return '<img class="'+cls+'" src="'+escaparHtml(el.endereco)+'" alt="'+escaparHtml(el.texto||'')+'">';
+      case 'ligacao':return '<a class="'+cls+'" href="'+escaparHtml(el.endereco)+'">'+txt+'</a>';
+      case 'separador':return '<hr class="'+cls+'">';
+      case 'lista':return '<ul class="'+cls+'">'+filhos+'</ul>';
+      case 'item':return '<li class="'+cls+'">'+txt+filhos+'</li>';
+      default:return '<div class="'+cls+'">'+txt+filhos+'</div>';
+    }
+  }
+  const corpo=pag.elementos.map(render).join('\n');
+  const extra=Object.entries(pag.estilos||{}).map(([k,v])=>k+':'+v).join(';');
+  if(extra)regras.push('.um-pagina{'+extra+'}');
+  return '<!DOCTYPE html>\n<html lang="pt-BR">\n<head>\n<meta charset="utf-8">\n'+
+   '<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>'+escaparHtml(pag.titulo)+'</title>\n'+
+   '<style>\n'+regras.join('\n')+'\n</style>\n</head>\n<body>\n<main class="um-pagina">\n'+corpo+'\n</main>\n</body>\n</html>\n';
+}
+
+/* ---------------- interpretador ---------------- */
+function criarUM(host){
+  host=host||{};
+  const saida=host.saida||function(t){console.log(t);};
+  const globalBoxes=new Map(); // nome -> {valor}
+  const magias=new Map();
+  const importadas=new Set();
+  let extensoes=new Set();
+  let unispeakAtivo=false;
+  const mapasUni=()=>mapaUnispeakCompleto(host.unispeakBaixado?host.unispeakBaixado():null);
+
+  function caixa(escopos,nome){
+    for(let i=escopos.length-1;i>=0;i--)if(escopos[i].has(nome))return escopos[i].get(nome);
+    return globalBoxes.get(nome)||null;
+  }
+  function definir(escopos,nome,valor){
+    const atual=escopos[escopos.length-1];
+    if(atual&&atual!==globalBoxes){atual.set(nome,{valor});}
+    else{const b=globalBoxes.get(nome);if(b)b.valor=valor;else globalBoxes.set(nome,{valor});}
+  }
+
+  async function avaliar(no,escopos,linha){
+    switch(no.k){
+      case 'lit':return no.v;
+      case 'lista':{const r=[];for(const i of no.itens)r.push(await avaliar(i,escopos,linha));return r;}
+      case 'mapa':{const m=novoMapa();for(const[k,v]of no.pares)m.entradas.set(k,await avaliar(v,escopos,linha));return m;}
+      case 'var':{const b=caixa(escopos,no.nome);
+        if(!b)throw new ErroUM('A caixinha "'+no.nome+'" ainda nao existe. Dica: crie com a "'+no.nome+'" eh igual a (valor).',linha);
+        return b.valor;}
+      case 'neg':return -(await avaliar(no.a,escopos,linha));
+      case 'nao':return !verdade(await avaliar(no.a,escopos,linha));
+      case 'e':return verdade(await avaliar(no.a,escopos,linha))&&verdade(await avaliar(no.b,escopos,linha));
+      case 'ou':return verdade(await avaliar(no.a,escopos,linha))||verdade(await avaliar(no.b,escopos,linha));
+      case 'comp':{const a=await avaliar(no.a,escopos,linha),b=await avaliar(no.b,escopos,linha);
+        switch(no.op){case '==':return iguais(a,b);case '!=':return !iguais(a,b);
+          case '>':return a>b;case '<':return a<b;case '>=':return a>=b;case '<=':return a<=b;}}
+      case 'bin':{const a=await avaliar(no.a,escopos,linha),b=await avaliar(no.b,escopos,linha);
+        switch(no.op){
+          case '+':if(typeof a==='string'||typeof b==='string')return mostrarValor(a)+mostrarValor(b);
+                   if(Array.isArray(a)&&Array.isArray(b))return a.concat(b);return a+b;
+          case '-':return a-b;
+          case '*':if(typeof a==='string'&&typeof b==='number')return a.repeat(Math.max(0,Math.floor(b)));
+                   if(typeof b==='string'&&typeof a==='number')return b.repeat(Math.max(0,Math.floor(a)));return a*b;
+          case '/':if(b===0)throw new ErroUM('Divisao por zero nao da. Dica: confira o segundo numero.',linha);return a/b;
+          case '%':if(b===0)throw new ErroUM('Resto de divisao por zero nao da.',linha);return a%b;
+        }}
+      case 'indice':{const a=await avaliar(no.a,escopos,linha),idx=await avaliar(no.b,escopos,linha);
+        if(Array.isArray(a)){const v=a[idx-1];return v===undefined?null:v;}
+        if(typeof a==='string'){const v=a[idx-1];return v===undefined?null:v;}
+        if(ehMapa(a)){const v=a.entradas.get(String(idx));return v===undefined?null:v;}
+        if(ehFicha(a)){const bx=a.campos.get(String(idx));return bx?bx.valor:null;}
+        throw new ErroUM('Isso nao e lista nem mapa, nao da pra pegar posicao.',linha);}
+      case 'campo':{const a=await avaliar(no.a,escopos,linha);
+        if(ehFicha(a)){const bx=a.campos.get(no.nome);return bx?bx.valor:null;}
+        if(ehMapa(a)){const v=a.entradas.get(no.nome);return v===undefined?null:v;}
+        if(a&&typeof a==='object'&&no.nome in a)return a[no.nome];
+        return null;}
+      case 'chamada':{const args=[];for(const x of no.args)args.push(await avaliar(x,escopos,linha));
+        return chamar(no.nome,args,escopos,linha);}
+    }
+    throw new ErroUM('Expressao nao entendida.',linha);
+  }
+
+  const ALIASES={size:'tamanho',uppercase:'maiusculo',lowercase:'minusculo',replace:'trocar',reemplazar:'trocar',
+    split:'separar',join:'juntar',unir:'juntar',sqrt:'raiz',sort:'ordenar',today:'hoje',hoy:'hoje',
+    read_file:'ler_arquivo',leer_archivo:'ler_arquivo',write_file:'escrever_arquivo',ask:'perguntar',
+    preguntar:'perguntar',show:'mostrar',length:'tamanho',tamano:'tamanho',round:'arredondar',
+    random:'sortear',now:'agora',time:'hora',type:'tipo',keys:'chaves',values:'valores',
+    discord_send:'discord_enviar',database_get:'banco_pegar',database_set:'banco_guardar',
+    new_page:'pagina_nova',page_color:'pagina_cor',page_add:'pagina_adicionar',element:'elemento',
+    image:'imagem',style:'estilo',color:'cor',add_element:'adicionar_elemento',page_html:'pagina_html',
+    page_save:'pagina_salvar',server_start:'servidor_ligar',server_page:'servidor_pagina',
+    server_files:'servidor_arquivos',server_fetch:'servidor_buscar',localhost_fetch:'localhost_buscar',
+    pagina_nueva:'pagina_nova',pagina_color:'pagina_cor',pagina_agregar:'pagina_adicionar',
+    imagen:'imagem',anadir_elemento:'adicionar_elemento',guardar_pagina:'pagina_salvar',
+    servidor_iniciar:'servidor_ligar',servidor_archivos:'servidor_arquivos',buscar_localhost:'localhost_buscar'};
+  const MAGIAS_ESTILO=['pagina_nova','pagina_cor','elemento','imagem','estilo','pagina_adicionar',
+    'adicionar_elemento','pagina_html','pagina_salvar','cor'];
+  const MAGIAS_SERVIDOR=['servidor_ligar','servidor_pagina','servidor_arquivos','servidor_buscar','localhost_buscar'];
+
+  async function chamar(nomeBruto,args,escopos,linha){
+    let nome=semAcento(nomeBruto);
+    if(ALIASES[nome])nome=ALIASES[nome];
+    if(magias.has(nomeBruto)||magias.has(nome)){
+      const mg=magias.get(nomeBruto)||magias.get(nome);
+      const local=new Map();
+      mg.params.forEach((p,i)=>local.set(p,{valor:args[i]===undefined?null:args[i]}));
+      try{await executarBloco(mg.corpo,[globalBoxes,local]);}
+      catch(e){if(e instanceof Devolver)return e.v;throw e;}
+      return null;
+    }
+    if(MAGIAS_ESTILO.includes(nome)&&!extensoes.has('estilo'))
+      throw new ErroUM('A magia "'+nome+'" e da extensao estilo. Dica: escreva importar + "estilo" no comeco do programa.',linha);
+    if(MAGIAS_SERVIDOR.includes(nome)&&!extensoes.has('servidor'))
+      throw new ErroUM('A magia "'+nome+'" e da extensao servidor. Dica: escreva importar + "servidor" no comeco do programa.',linha);
+    const a=args;
+    const num=v=>typeof v==='number'?v:parseFloat(String(v).replace(',','.'));
+    switch(nome){
+      case 'mostrar':saida(mostrarValor(a[0]));return null;
+      case 'perguntar':if(!host.perguntar)throw new ErroUM('perguntar nao esta disponivel aqui.',linha);
+        return await host.perguntar(String(a[0]===undefined?'':a[0]));
+      case 'texto':return mostrarValor(a[0]);
+      case 'numero':{const n=parseFloat(String(a[0]).replace(',','.'));return isNaN(n)?null:n;}
+      case 'inteiro':return Math.trunc(num(a[0]));
+      case 'tamanho':return (a[0]&&a[0].length!==undefined)?a[0].length:(ehMapa(a[0])?a[0].entradas.size:0);
+      case 'maiusculo':return String(a[0]).toUpperCase();
+      case 'minusculo':return String(a[0]).toLowerCase();
+      case 'trocar':return String(a[0]).split(String(a[1])).join(String(a[2]));
+      case 'separar':return String(a[0]).split(a[1]===undefined?' ':String(a[1]));
+      case 'juntar':return (a[0]||[]).map(mostrarValor).join(a[1]===undefined?'':String(a[1]));
+      case 'contem':if(Array.isArray(a[0]))return a[0].some(x=>iguais(x,a[1]));return String(a[0]).includes(String(a[1]));
+      case 'comeca':return String(a[0]).startsWith(String(a[1]));
+      case 'termina':return String(a[0]).endsWith(String(a[1]));
+      case 'pedaco':return String(a[0]).slice((a[1]||1)-1,a[2]===undefined?undefined:a[2]);
+      case 'aparar':return String(a[0]).trim();
+      case 'inverter':return Array.isArray(a[0])?[...a[0]].reverse():String(a[0]).split('').reverse().join('');
+      case 'arredondar':{const c=a[1]||0;return Math.round(num(a[0])*10**c)/10**c;}
+      case 'raiz':return Math.sqrt(num(a[0]));
+      case 'potencia':return Math.pow(num(a[0]),num(a[1]));
+      case 'absoluto':return Math.abs(num(a[0]));
+      case 'piso':return Math.floor(num(a[0]));
+      case 'teto':return Math.ceil(num(a[0]));
+      case 'menor':return Math.min(...a.map(num));
+      case 'maior':return Math.max(...a.map(num));
+      case 'sortear':return Math.floor(Math.random()*((a[1]||6)-(a[0]||1)+1))+(a[0]||1);
+      case 'escolher':return a[0][Math.floor(Math.random()*a[0].length)];
+      case 'embaralhar':{const r=[...(a[0]||[])];for(let i=r.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[r[i],r[j]]=[r[j],r[i]];}return r;}
+      case 'agora':{const d=new Date();return d.toISOString().slice(0,10)+' '+d.toTimeString().slice(0,8);}
+      case 'hoje':return new Date().toISOString().slice(0,10);
+      case 'hora':return new Date().toTimeString().slice(0,8);
+      case 'tipo':return a[0]===null||a[0]===undefined?'nada':typeof a[0]==='boolean'?'sim ou nao':
+        typeof a[0]==='number'?'numero':typeof a[0]==='string'?'texto':Array.isArray(a[0])?'lista':
+        ehFicha(a[0])?'fichinha':'mapa';
+      case 'primeiro':return a[0]&&a[0].length?a[0][0]:null;
+      case 'ultimo':return a[0]&&a[0].length?a[0][a[0].length-1]:null;
+      case 'pegar':return a[0]&&a[0][a[1]-1]!==undefined?a[0][a[1]-1]:null;
+      case 'tirar_ultimo':return Array.isArray(a[0])?(a[0].pop()??null):null;
+      case 'ordenar':return [...(a[0]||[])].sort((x,y)=>typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y)));
+      case 'somar':return (a[0]||[]).reduce((s,x)=>s+(typeof x==='number'?x:0),0);
+      case 'chaves':return ehMapa(a[0])?[...a[0].entradas.keys()]:ehFicha(a[0])?[...a[0].campos.keys()]:[];
+      case 'valores':return ehMapa(a[0])?[...a[0].entradas.values()]:ehFicha(a[0])?[...a[0].campos.values()].map(b=>b.valor):[];
+      case 'colocar_no_mapa':if(ehMapa(a[0]))a[0].entradas.set(String(a[1]),a[2]);return a[2];
+      case 'tirar_do_mapa':if(ehMapa(a[0]))a[0].entradas.delete(String(a[1]));return true;
+      case 'virar_json':return JSON.stringify(paraJS(a[0]));
+      case 'virar_mapa':try{return deJS(JSON.parse(String(a[0])));}catch(e){throw new ErroUM('Isso nao e JSON valido: '+e.message,linha);}
+      case 'transformar':{const r=[];for(const x of a[0]||[])r.push(await chamar(String(a[1]),[x],escopos,linha));return r;}
+      case 'filtrar':{const r=[];for(const x of a[0]||[])if(verdade(await chamar(String(a[1]),[x],escopos,linha)))r.push(x);return r;}
+      case 'ler_arquivo':{const c=host.lerArquivo?host.lerArquivo(String(a[0])):null;
+        if(c===null||c===undefined)throw new ErroUM('Arquivo nao encontrado: '+a[0],linha);return c;}
+      case 'escrever_arquivo':if(host.escreverArquivo)host.escreverArquivo(String(a[0]),String(a[1]));return true;
+      case 'acrescentar_arquivo':if(host.acrescentarArquivo)host.acrescentarArquivo(String(a[0]),String(a[1]));
+        else if(host.escreverArquivo)host.escreverArquivo(String(a[0]),((host.lerArquivo&&host.lerArquivo(String(a[0])))||'')+String(a[1]));return true;
+      case 'arquivo_existe':return host.arquivoExiste?!!host.arquivoExiste(String(a[0])):false;
+      case 'apagar_arquivo':if(host.apagarArquivo)host.apagarArquivo(String(a[0]));return true;
+      case 'listar_pasta':return host.listarPasta?host.listarPasta(a[0]?String(a[0]):''):[] ;
+      case 'ambiente':return host.ambiente?host.ambiente(String(a[0])):null;
+      case 'argumentos':return host.argumentos||[];
+      case 'sistema':return host.sistema||'univerdroid';
+      case 'esperar':await new Promise(r=>setTimeout(r,Math.min(30,Math.max(0,num(a[0])||0))*1000));return null;
+      case 'buscar':{const r=await requisicao('GET',String(a[0]),null,{},linha);return r.corpo;}
+      case 'enviar_json':{const r=await requisicao('POST',String(a[0]),a[1],{'Content-Type':'application/json'},linha);
+        return novoMapa({status:r.status,corpo:r.corpo});}
+      case 'internet_requisicao':{const cab=ehMapa(a[3])?paraJS(a[3]):{};
+        const r=await requisicao(String(a[0]),String(a[1]),a[2],cab,linha);
+        return novoMapa({status:r.status,corpo:r.corpo});}
+      /* estilo */
+      case 'pagina_nova':return{__pagina:true,titulo:String(a[0]||'Pagina'),elementos:[],estilos:{},fundo:null,texto:null};
+      case 'pagina_cor':if(semAcento(String(a[1]))==='fundo')a[0].fundo=corCSS(a[2]);
+        else if(semAcento(String(a[1]))==='texto')a[0].texto=corCSS(a[2]);return a[0];
+      case 'elemento':{const tipo=semAcento(String(a[0]));
+        if(tipo==='ligacao'){const end=String(a[2]||'');conferirEndereco(end,linha);
+          return{__elemento:true,tipo,texto:String(a[1]||''),endereco:end,estilos:{},filhos:[]};}
+        return{__elemento:true,tipo,texto:a[1]===undefined?'':String(a[1]),estilos:{},filhos:[]};}
+      case 'imagem':conferirEndereco(String(a[0]),linha);
+        return{__elemento:true,tipo:'imagem',endereco:String(a[0]),texto:String(a[1]||''),estilos:{},filhos:[]};
+      case 'estilo':{const propBruta=String(a[1]);const prop=PROPS[semAcento(propBruta)]||propBruta;
+        let val=String(a[2]);const vn=semAcento(val).replace(/\s+/g,'_');
+        if(CORES[vn])val=CORES[vn];else if(VALORES[vn])val=VALORES[vn];
+        if(a[0]&&(a[0].__elemento||a[0].__pagina))a[0].estilos[prop]=val;return a[0];}
+      case 'pagina_adicionar':a[0].elementos.push(a[1]);return a[0];
+      case 'adicionar_elemento':a[0].filhos.push(a[1]);return a[0];
+      case 'pagina_html':return paginaParaHtml(a[0]);
+      case 'pagina_salvar':{const html=paginaParaHtml(a[0]);
+        if(host.escreverArquivo)host.escreverArquivo(String(a[1]),html);
+        if(host.previaPagina)host.previaPagina(html,String(a[1]));
+        return true;}
+      case 'cor':return corCSS(a[0]);
+      /* servidor */
+      case 'servidor_ligar':return ligarServidor(a[0],a[1],a[2],a[3],linha);
+      case 'servidor_pagina':return ligarServidor(a[0],a[1],a[2],null,linha);
+      case 'servidor_arquivos':if(!host.servidorArquivos)throw new ErroUM('servidor_arquivos nao esta disponivel aqui.',linha);
+        saida('Servidor de arquivos ligado em http://localhost:'+a[0]+'/ (pare no botao Parar servidor)');
+        return host.servidorArquivos(a[0],String(a[1]||''),a[2]||0);
+      case 'servidor_buscar':{const r=await requisicao('GET',String(a[0]),null,{},linha);
+        return novoMapa({status:r.status,corpo:r.corpo});}
+      case 'localhost_buscar':{const r=await requisicao('GET','http://127.0.0.1:'+a[0]+(a[1]||'/'),null,{},linha);
+        return novoMapa({status:r.status,corpo:r.corpo});}
+    }
+    throw new ErroUM('Nao conheco a magia "'+nomeBruto+'". Dica: confira o nome no Manual, ou importe a biblioteca dela com importar "nome".',linha);
+  }
+  function conferirEndereco(end,linha){
+    if(/^\s*javascript:/i.test(end))throw new ErroUM('Endereco javascript: nao e aceito por seguranca.',linha);
+  }
+  async function requisicao(metodo,url,corpo,cabecalhos,linha){
+    if(!host.requisicao)throw new ErroUM('Internet nao esta disponivel aqui.',linha);
+    const corpoTexto=corpo===null||corpo===undefined?null:
+      (typeof corpo==='string'?corpo:JSON.stringify(paraJS(corpo)));
+    const r=await host.requisicao(metodo,url,corpoTexto,cabecalhos||{});
+    return{status:r.status,corpo:r.corpo};
+  }
+  function ligarServidor(porta,conteudo,visitas,endereco,linha){
+    if(!host.ligarServidor)throw new ErroUM('O servidor nao esta disponivel aqui.',linha);
+    let rotas;
+    if(conteudo&&conteudo.__pagina)rotas={'/':{tipo:'text/html; charset=utf-8',corpo:paginaParaHtml(conteudo)}};
+    else if(ehMapa(conteudo)){rotas={};for(const[k,v]of conteudo.entradas){
+      const c=v&&v.__pagina?paginaParaHtml(v):String(v);
+      rotas[k]={tipo:c.trim().startsWith('<')?'text/html; charset=utf-8':'text/plain; charset=utf-8',corpo:c};}}
+    else{const c=String(conteudo===undefined?'':conteudo);
+      rotas={'/':{tipo:c.trim().startsWith('<')?'text/html; charset=utf-8':'text/plain; charset=utf-8',corpo:c}};}
+    const ok=host.ligarServidor(Number(porta)||8080,rotas,Number(visitas)||0,endereco?String(endereco):'127.0.0.1');
+    if(ok===false)throw new ErroUM('Nao consegui ligar o servidor na porta '+porta+'. Talvez ela ja esteja em uso.',linha);
+    saida('Servidor ligado em http://localhost:'+(Number(porta)||8080)+'/ — abra no navegador do aparelho. Para desligar, toque em Parar servidor.');
+    return true;
+  }
+
+  /* -------- preparo das linhas: unispeak + conversa -------- */
+  function preparar(fonte){
+    let linhas=String(fonte).replace(/\r\n?/g,'\n').split('\n');
+    const bootstrap=/^\s*(importar|import|importer|importieren|importare|importeer|usar|use)\s*\+\s*"unispeak"\s*$/i;
+    let ativo=unispeakAtivo; let linguaUni=null; const mapas=mapasUni(); const saidaLinhas=[];
+    linhas.forEach((linhaBruta,idx)=>{
+      let linha=linhaBruta;
+      const mb=linha.match(bootstrap);
+      if(mb){ativo=true;unispeakAtivo=true;
+        linguaUni={importer:'fr',importieren:'de',importare:'it',importeer:'nl'}[mb[1].toLowerCase()]||null;
+        saidaLinhas.push({texto:'importar + "unispeak"',numero:idx+1});return;}
+      if(ativo&&linha.trim()&&!/^\s*#/.test(linha))linha=traduzirLinha(linha,mapas,linguaUni);
+      const extras=host.palavrasExtras?host.palavrasExtras():null;
+      if(extras&&Object.keys(extras).length&&linha.trim()&&!/^\s*(--|#)/.test(linha))
+        linha=traduzirLinha(linha,{pt:extras},'pt');
+      for(const conv of conversaParaUM(linha))saidaLinhas.push({texto:conv,numero:idx+1});
+    });
+    return saidaLinhas;
+  }
+
+  async function importar(nome,extensao,linha){
+    const chave=(extensao?'+':'')+nome;
+    if(importadas.has(chave))return;
+    if(extensao){
+      const n=semAcento(nome);
+      if(n==='estilo'||n==='style'){extensoes.add('estilo');importadas.add(chave);return;}
+      if(['servidor','server','localhost','servidor-local'].includes(n)){extensoes.add('servidor');importadas.add(chave);return;}
+      if(n==='unispeak'){unispeakAtivo=true;importadas.add(chave);return;}
+      const fonte=host.lerExtensao?host.lerExtensao(nome):null;
+      if(fonte){importadas.add(chave);await executarFonte(fonte);return;}
+      throw new ErroUM('Extensao "'+nome+'" nao encontrada. Oficiais: estilo, servidor, unispeak. Propria: coloque em extensoes/'+nome+'.um.',linha);
+    }
+    let fonte=null;
+    if(/^https?:\/\//.test(nome)){
+      fonte=host.lerBibliotecaUrl?await host.lerBibliotecaUrl(nome):null;
+      if(!fonte){const r=await requisicao('GET',nome,null,{},linha);fonte=r.corpo;
+        if(host.guardarBibliotecaUrl)host.guardarBibliotecaUrl(nome,fonte);}
+    }else if(host.lerBiblioteca)fonte=host.lerBiblioteca(nome);
+    if(!fonte)throw new ErroUM('Biblioteca "'+nome+'" nao encontrada. Oficiais: discord, telegram, banco. Instale na aba Bibliotecas ou coloque em bibliotecas/'+nome+'.um.',linha);
+    importadas.add(chave);
+    await executarFonte(fonte);
+  }
+
+  /* -------- executor de bloco (linhas) -------- */
+  function semComentario(t){
+    // remove comentario # fora de aspas; '-- ' so e comentario se nao for '-- mostrar'
+    let aspas=null;
+    for(let i=0;i<t.length;i++){const c=t[i];
+      if(aspas){if(c===aspas&&t[i-1]!=='\\')aspas=null;}
+      else if(c==='"'||c==="'")aspas=c;
+      else if(c==='#')return t.slice(0,i);
+      else if(c==='-'&&t[i+1]==='-'&&i>0&&/\s/.test(t[i-1]))return t.slice(0,i);}
+    return t;
+  }
+  const RE={
+    fim:/^(fim|end|fin)$/i,
+    senao:/^(senão|senao|else|si no|sino|sinon)$/i,
+    senaoSe:/^(senão se|senao se|else if|si no si|sino si)\b\s*(.*)$/i,
+    se:/^(se|if|si)\b\s*(.*)$/i,
+    enquanto:/^(enquanto|while|mientras)\b\s*(.*)$/i,
+    repetir:/^(repetir|repeat)\b\s*(.*)$/i,
+    paraCada:/^(para cada|for each)\b\s*(.*)$/i,
+    magia:/^(magia|magic)\s+([\p{L}_][\p{L}\p{N}_]*)\s*\(([^)]*)\)\s*$/iu,
+    tentar:/^(tentar|try|intentar)$/i,
+    pegar:/^(pegar|catch|atrapar|capturar)\s+"([^"]+)"\s*$/i,
+    devolver:/^(devolver|return)\b\s*(.*)$/i,
+    mostrar:/^(?:--\s*)?(mostrar|show)\b\s*(.*)$/i,
+    importar:/^(importar|import|usar|use)\s*(\+)?\s*"([^"]+)"\s*$/i,
+    existe:/^(a|the|la|o)\s+"([^"]+)"\s+(existe|exists)\s*$/i,
+    criar:/^(a|the|la|o)\s+"([^"]+)"\s+(?:eh igual a|é igual a|is equal to|is equal a|es igual a|=)\s*(.+)$/i,
+    mudarFicha:/^(mudar|change|cambiar)\s+"([^"]+)"\s+(?:de|from)\s+"([^"]+)"\s+(?:para|a|to)\s+(.+)$/i,
+    mudar:/^(mudar|change|cambiar)\s+"([^"]+)"\s+(?:para|a|to)\s+(.+)$/i,
+    adicionarFicha:/^(adicionar|add|añadir|anadir|colocar)\s+(?:a|the|la)\s+"([^"]+)"\s+(?:a|to)\s+(?:a\s+|the\s+|la\s+)?"([^"]+)"\s*$/i,
+    adicionarLista:/^(adicionar|colocar|add)\s+(.+?)\s+(?:em|in|en)\s+"([^"]+)"\s*$/i,
+    atribuir:/^([\p{L}_][\p{L}\p{N}_]*)\s*=(?!=)\s*(.+)$/iu,
+    darErro:/^(dar erro|dar error|throw)\b\s*(.*)$/i,
+    parar:/^(parar|stop|break)$/i,
+    continuar:/^(continuar|continue)$/i,
+  };
+  function tirarParenteses(s){
+    s=s.trim();
+    if(s.startsWith('(')&&s.endsWith(')')){
+      let prof=0,aspas=null;
+      for(let i=0;i<s.length;i++){const c=s[i];
+        if(aspas){if(c===aspas&&s[i-1]!=='\\')aspas=null;}
+        else if(c==='"'||c==="'")aspas=c;
+        else if(c==='(')prof++;else if(c===')'){prof--;if(prof===0&&i<s.length-1)return s;}}
+      return s.slice(1,-1).trim();
+    }
+    return s;
+  }
+  async function valorDe(s,escopos,linha){
+    s=s.trim();
+    // mudar "x" a "1000": texto numerico entre aspas vira numero
+    const m=s.match(/^"(-?\d+(?:[.,]\d+)?)"$/);
+    return avaliar(parseExpr(s,linha),escopos,linha);
+  }
+  async function condicao(s,escopos,linha){
+    s=s.trim().replace(/\s+(então|entao|then|entonces)\s*$/i,'');
+    const m=s.match(/^"([^"]+)"$/);
+    if(m)return !!caixa(escopos,m[1]);
+    return verdade(await avaliar(parseExpr(tirarParenteses(s),linha),escopos,linha));
+  }
+  // coleta bloco ate fim/senao/pegar no mesmo nivel; devolve [linhas, resto, terminador]
+  function coletar(linhas,i){
+    const bloco=[];let prof=0;
+    while(i<linhas.length){
+      const t=semComentario(linhas[i].texto).trim();
+      const abre=RE.se.test(t)&&!/fim\s*$/.test(t)||RE.enquanto.test(t)||RE.repetir.test(t)||
+        RE.paraCada.test(t)||RE.magia.test(t)||RE.tentar.test(t);
+      if(prof===0&&(RE.fim.test(t)||RE.senao.test(t)||RE.senaoSe.test(t)||RE.pegar.test(t)))
+        return[bloco,i,t];
+      if(abre)prof++;
+      else if(RE.fim.test(t))prof--;
+      bloco.push(linhas[i]);i++;
+    }
+    return[bloco,i,null];
+  }
+  async function executarBloco(linhas,escopos,opcoes){
+    opcoes=opcoes||{};
+    let i=0;
+    while(i<linhas.length){
+      const {texto,numero}=linhas[i];
+      let t=semComentario(texto).trim();
+      i++;
+      if(!t)continue;
+      if(/^--/.test(t)&&!RE.mostrar.test(t))continue;
+      let m;
+      try{
+      if(RE.fim.test(t)||RE.senao.test(t)||RE.pegar.test(t))continue;
+      if(m=t.match(RE.importar)){await importar(m[3],!!m[2],numero);continue;}
+      if(m=t.match(RE.magia)){
+        const params=m[3].trim()?m[3].split(',').map(p=>p.trim().replace(/^"|"$/g,'')):[];
+        const[corpo,fimIdx,term]=coletar(linhas,i);
+        if(!term)throw new ErroUM('A magia "'+m[2]+'" nao tem fim. Dica: termine com fim.',numero);
+        magias.set(m[2],{params,corpo});i=fimIdx+1;continue;}
+      if(m=t.match(RE.se)){
+        // forma de uma linha: se "chata" então "legal" fim
+        const umaLinha=m[2].match(/^(.*?)\s+(?:então|entao|then|entonces)\s+(.+?)\s+(?:fim|end|fin)$/i);
+        if(umaLinha){if(await condicao(umaLinha[1],escopos,numero))
+          await executarBloco([{texto:umaLinha[2],numero}],escopos);continue;}
+        let condTexto=m[2],feito=false;
+        for(;;){
+          const[bloco,fimIdx,term]=coletar(linhas,i);
+          if(!term)throw new ErroUM('O se nao tem fim. Dica: termine com fim.',numero);
+          if(!feito&&await condicao(condTexto,escopos,numero)){await executarBloco(bloco,escopos);feito=true;}
+          i=fimIdx;
+          const termLinha=linhas[i];const tt=semComentario(termLinha.texto).trim();i++;
+          const ms=tt.match(RE.senaoSe);
+          if(ms){condTexto=ms[2];continue;}
+          if(RE.senao.test(tt)){
+            const[bloco2,fim2,term2]=coletar(linhas,i);
+            if(!feito)await executarBloco(bloco2,escopos);
+            i=fim2+1;}
+          break;
+        }
+        continue;}
+      if(m=t.match(RE.enquanto)){
+        const[bloco,fimIdx,term]=coletar(linhas,i);
+        if(!term)throw new ErroUM('O enquanto nao tem fim.',numero);
+        let voltas=0;
+        while(await condicao(m[2],escopos,numero)){
+          if(++voltas>100000)throw new ErroUM('O enquanto rodou demais (100 mil voltas) e eu parei pra nao travar. Dica: confira se algo muda dentro dele.',numero);
+          try{await executarBloco(bloco,escopos);}catch(e){if(e instanceof Parar)break;if(e instanceof Continuar)continue;throw e;}
+        }
+        i=fimIdx+1;continue;}
+      if(m=t.match(RE.repetir)){
+        const vezesTexto=m[2].replace(/\s+(vezes|times|veces)\s*$/i,'');
+        const vezes=Math.floor(await avaliar(parseExpr(tirarParenteses(vezesTexto),numero),escopos,numero));
+        const[bloco,fimIdx,term]=coletar(linhas,i);
+        if(!term)throw new ErroUM('O repetir nao tem fim.',numero);
+        for(let v=0;v<vezes;v++){
+          try{await executarBloco(bloco,escopos);}catch(e){if(e instanceof Parar)break;if(e instanceof Continuar)continue;throw e;}}
+        i=fimIdx+1;continue;}
+      if(m=t.match(RE.paraCada)){
+        const mm=m[2].match(/^"([^"]+)"\s+(?:em|in|en)\s+(.+)$/i);
+        if(!mm)throw new ErroUM('Para cada se escreve: para cada "item" em "lista"',numero);
+        let fonte=mm[2].trim();let itens;
+        const nomeLista=fonte.match(/^"([^"]+)"$/);
+        if(nomeLista){const b=caixa(escopos,nomeLista[1]);itens=b?b.valor:null;}
+        else itens=await avaliar(parseExpr(tirarParenteses(fonte),numero),escopos,numero);
+        const[bloco,fimIdx,term]=coletar(linhas,i);
+        if(!term)throw new ErroUM('O para cada nao tem fim.',numero);
+        let lista=Array.isArray(itens)?itens:typeof itens==='string'?itens.split(''):
+          ehMapa(itens)?[...itens.entradas.keys()]:ehFicha(itens)?[...itens.campos.keys()]:[];
+        for(const item of lista){
+          definir(escopos,mm[1],item);
+          try{await executarBloco(bloco,escopos);}catch(e){if(e instanceof Parar)break;if(e instanceof Continuar)continue;throw e;}}
+        i=fimIdx+1;continue;}
+      if(RE.tentar.test(t)){
+        const[bloco,fimIdx,term]=coletar(linhas,i);
+        if(!term||!RE.pegar.test(term))throw new ErroUM('O tentar precisa de pegar "erro" ... fim.',numero);
+        const nomeErro=term.match(RE.pegar)[2];
+        const[blocoErro,fim2]=coletar(linhas,fimIdx+1);
+        try{await executarBloco(bloco,escopos);}
+        catch(e){if(e instanceof Devolver||e instanceof Parar||e instanceof Continuar)throw e;
+          definir(escopos,nomeErro,e.message);await executarBloco(blocoErro,escopos);}
+        i=fim2+1;continue;}
+      if(m=t.match(RE.devolver)){
+        throw new Devolver(m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero):null);}
+      if(RE.parar.test(t))throw new Parar();
+      if(RE.continuar.test(t))throw new Continuar();
+      if(m=t.match(RE.darErro)){
+        const v=m[2]?await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero):'erro';
+        throw new ErroUM(String(v),numero);}
+      if(m=t.match(RE.existe)){
+        definir(escopos,m[2],{__ficha:true,nome:m[2],campos:new Map()});continue;}
+      if(m=t.match(RE.criar)){
+        definir(escopos,m[2],await valorDe(tirarParenteses(m[3]),escopos,numero));continue;}
+      if(m=t.match(RE.mudarFicha)){
+        const fichaB=caixa(escopos,m[3]);
+        if(!fichaB||!ehFicha(fichaB.valor))throw new ErroUM('A fichinha "'+m[3]+'" nao existe. Dica: a "'+m[3]+'" existe',numero);
+        const valor=await valorDe(tirarParenteses(m[4]),escopos,numero);
+        const campo=fichaB.valor.campos.get(m[2]);
+        if(campo)campo.valor=valor;else fichaB.valor.campos.set(m[2],{valor});
+        continue;}
+      if(m=t.match(RE.mudar)){
+        const b=caixa(escopos,m[2]);
+        if(!b)throw new ErroUM('A caixinha "'+m[2]+'" ainda nao existe pra mudar. Dica: crie antes com a "'+m[2]+'" eh igual a (valor).',numero);
+        let bruto=m[3].trim();
+        const numerico=bruto.match(/^"(-?\d+(?:[.,]\d+)?)"$/);
+        b.valor=numerico?parseFloat(numerico[1].replace(',','.'))
+          :await valorDe(tirarParenteses(bruto),escopos,numero);
+        continue;}
+      if(m=t.match(RE.adicionarFicha)){
+        const caixaB=caixa(escopos,m[2]),fichaB=caixa(escopos,m[3]);
+        if(!caixaB)throw new ErroUM('A caixinha "'+m[2]+'" nao existe.',numero);
+        if(!fichaB||!ehFicha(fichaB.valor))throw new ErroUM('A fichinha "'+m[3]+'" nao existe. Dica: a "'+m[3]+'" existe',numero);
+        fichaB.valor.campos.set(m[2],caixaB); // liga, nao copia
+        continue;}
+      if(m=t.match(RE.adicionarLista)){
+        const b=caixa(escopos,m[3]);
+        if(!b||!Array.isArray(b.valor))throw new ErroUM('"'+m[3]+'" nao e uma lista.',numero);
+        b.valor.push(await valorDe(tirarParenteses(m[2]),escopos,numero));continue;}
+      if(m=t.match(RE.mostrar)){
+        const v=await avaliar(parseExpr(tirarParenteses(m[2]),numero),escopos,numero);
+        saida(mostrarValor(v));continue;}
+      if(m=t.match(RE.atribuir)&&!['se','enquanto'].includes(semAcento(m[1]))){
+        definir(escopos,m[1],await valorDe(tirarParenteses(m[2]),escopos,numero));continue;}
+      // expressao solta (chamada de magia etc.)
+      const v=await avaliar(parseExpr(t,numero),escopos,numero);
+      if(opcoes.repl&&v!==null&&v!==undefined)saida('=> '+mostrarValor(v));
+      }catch(e){
+        if(e instanceof Devolver||e instanceof Parar||e instanceof Continuar)throw e;
+        if(e instanceof ErroUM){if(!e.linha)e.linha=numero;throw e;}
+        throw new ErroUM(e.message,numero);
+      }
+    }
+  }
+  async function executarFonte(fonte,opcoes){
+    await executarBloco(preparar(fonte),[globalBoxes],opcoes);
+  }
+  return{
+    versao:VERSAO_UM,nucleo:NUCLEO,
+    async rodar(fonte){await executarFonte(fonte);},
+    async repl(linha){
+      const t=linha.trim();
+      if(/^(ajuda|help|ayuda)$/i.test(t)){saida('Escreva UM linha a linha. Exemplos:\n  a "brilho" eh igual a (7)\n  mostrar (brilho)\n  cria uma caixinha chamada "x" com o valor 3\nComandos: ajuda, caixinhas, sair');return;}
+      if(/^(caixinhas|boxes|cajitas)$/i.test(t)){
+        if(!globalBoxes.size)saida('(nenhuma caixinha ainda)');
+        for(const[nome,b]of globalBoxes)saida(nome+' = '+mostrarValor(b.valor));return;}
+      if(/^(sair|exit|salir)$/i.test(t)){saida('Tchau! As caixinhas continuam aqui quando voltar.');return;}
+      await executarFonte(linha,{repl:true});
+    },
+    caixinhas(){const o={};for(const[n,b]of globalBoxes)o[n]=paraJS(b.valor);return o;},
+    _internos:{globalBoxes,magias,extensoes}
+  };
+}
+const api={criarUM,VERSAO_UM,NUCLEO,UNISPEAK_EMBUTIDO,normalizarUnispeak,mapaUnispeakCompleto,
+  traduzirLinha,conversaParaUM,paginaParaHtml,mostrarValor,ErroUM};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;
+global.UM=api;
+})(typeof window!=='undefined'?window:globalThis);

@@ -100,6 +100,54 @@ da University M+ (UM).
   recarrega. `um verificar` reconhece as duas formas sem executar e sem
   exigir rede nem token para biblioteca oficial, biblioteca de URL ou
   extensão oficial.
+- **Conversa natural (v0.5.0).** Além das formas clássicas, o analisador
+  reconhece frases como a pessoa falaria, nos três idiomas principais:
+  `oi, cria uma caixinha chamada "brilho" com o valor 7`, `mostra o
+  brilho`, `muda o brilho para 42`, `se o brilho for maior que 10,
+  mostra "brilhou"`, `repete 3 vezes: mostra "oi"`, `pergunta "Qual é o
+  seu nome?" e guarda em "nome"`, além de fichinha, lista, `para cada
+  item da lista`, `guarda`, `aumenta`, `diminui`, `tira da lista`,
+  `apaga`, saudações e gentilezas. As formas clássicas e o programa de
+  referência não podem mudar de comportamento; toda frase nova exige
+  testes nos três idiomas, registro nas seções 15 e 17 do
+  `dicionary.md`, exemplo executável quando aplicável e inclusão na
+  lista `frases_conversa` do `univerdroid.json`. Erros das formas de
+  conversa são em português, com linha e orientação com exemplo.
+- **UniSpeakEngine (v0.5.0).** A terceira extensão oficial,
+  `importar + "unispeak"`, faz o programa entender palavras-chave de
+  francês, alemão, italiano e holandês, incluindo as formas de
+  conversa equivalentes, traduzindo por contexto para o português
+  canônico antes da análise sintática. A linha de importação é
+  reconhecida na língua do programa (`importer`, `importieren`,
+  `importare`, `importeer + "unispeak"`); sem importar, palavra
+  estrangeira continua sendo erro normal, sem ativação automática. O
+  mapa vive em `unispeak.json`, na raiz do repositório, versionado e com
+  o formato documentado no próprio arquivo; o executável o embute com
+  `include_str!` e o analisa com o analisador JSON da própria UM, sem
+  crates. Língua nova significa acrescentar uma entrada nesse arquivo,
+  com testes de execução (a fofura traduzida respondendo `1000` quando
+  viável), tabela no `dicionary.md` e atualização do manifesto. Nomes e
+  textos entre aspas e comentários nunca são traduzidos; a língua
+  predominante é detectada pela contagem de palavras-chave, o que
+  resolve ambiguidades entre línguas como `si`; um programa tem uma
+  língua predominante do mapa. `um unispeak arquivo.um` imprime o
+  programa traduzido para o português canônico, sem executar.
+- **Univerdroid e manifesto.** O aplicativo Android Univerdroid baixa as
+  novidades deste repositório e se adapta a elas. Para isso, a raiz do
+  repositório mantém `univerdroid.json` (manifesto: versão da UM, versão
+  mínima do aplicativo, núcleo mínimo com sua explicação, endereços da
+  release e do `Univerdroid.apk`, manual, bibliotecas oficiais com
+  SHA-256 real, extensões oficiais, exemplos, mapa da UniSpeakEngine,
+  catálogo, conversor para Python e frases de conversa) e
+  `catalogo.json` (bibliotecas instaláveis de repositórios, oficiais e
+  de terceiros, somente entradas reais, com nome, autor, descrição,
+  URL raw do `.um` e SHA-256 opcional). As URLs raw seguem
+  `https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/<caminho>`.
+  **Toda release exige atualizar conjuntamente** o manifesto e o
+  catálogo: versões, endereços da release e do APK, lista de exemplos
+  e todas as assinaturas SHA-256, conferidas contra os arquivos reais
+  antes da publicação. O aplicativo puxa tudo do repositório; nenhum
+  dado do manifesto pode ser fictício.
 - A extensão oficial `estilo` mistura HTML e CSS na UM e gera um único
   `.html` com CSS embutido; texto e atributos são sempre escapados e
   endereços perigosos (`javascript:` e afins) são recusados. A extensão
@@ -125,9 +173,11 @@ Toda alteração dessa natureza exige, no mesmo conjunto de mudanças:
    de texto: nomes entre aspas e conteúdo de textos nunca devem ser
    traduzidos. Caixinhas denominadas `"the"`, `"show"` ou `"si"` devem
    continuar funcionando. Devem ser observadas as ambiguidades conhecidas:
-   `si`, `si no`, `o`, `y` e `no`. O francês ainda não foi incorporado,
-   pois termos como `si`, `fin`, `non` e `a` gerariam ambiguidade com o
-   português e o espanhol.
+   `si`, `si no`, `o`, `y` e `no`. O francês, o alemão, o italiano e o
+   holandês foram incorporados na v0.5.0 somente pela extensão
+   UniSpeakEngine (ver abaixo), pois termos como `si`, `fin`, `non` e
+   `a` gerariam ambiguidade com o português e o espanhol se fossem
+   reconhecidos sempre.
 2. Registro no **dicionary.md** (nome definido por Andrew), com explicação
    acessível a iniciantes, em registro formal, e exemplo executável. Toda
    palavra da linguagem deve constar no dicionário; uma omissão constitui
@@ -141,6 +191,8 @@ Toda alteração dessa natureza exige, no mesmo conjunto de mudanças:
 cargo test
 cargo build --release
 ./target/release/um rodar exemplos/fofura.um
+./target/release/um rodar exemplos/unispeak-frances.um
+./target/release/um unispeak exemplos/unispeak-alemao.um
 ./target/release/um verificar exemplos/discord.um
 bash -n install.sh
 UM_PREFIX=/tmp/um-teste bash install.sh
@@ -207,8 +259,11 @@ A execução de `exemplos/fofura.um` deve produzir `1000`.
   `qemu-aarch64`, incluindo `--versao` e `exemplos/fofura.um` com saída
   `1000`.
 - **Toda nova release exige atualização conjunta** de `VERSAO` e dos dois
-  valores SHA-256 incorporados ao `install.sh`, dos comandos no README e
-  dos arquivos da release no GitHub. Após a publicação, o arquivo deve ser
+  valores SHA-256 incorporados ao `install.sh`, dos comandos no README,
+  do manifesto `univerdroid.json` e do `catalogo.json` (versões,
+  endereços da release e do `Univerdroid.apk`, exemplos e assinaturas
+  SHA-256 conferidas contra os arquivos reais) e dos arquivos da
+  release no GitHub, incluindo o `Univerdroid.apk` como asset. Após a publicação, o arquivo deve ser
   baixado novamente e seu SHA-256 conferido, pois o `install.sh` depende
   dessa URL.
 - Nunca se deve afirmar que um executável funciona no aparelho de Andrew

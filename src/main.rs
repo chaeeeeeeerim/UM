@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const VERSAO: &str = "0.4.0";
+pub const VERSAO: &str = "0.5.0";
 
 // ---------------------------------------------------------------- valores
 
@@ -272,7 +272,9 @@ struct Tok {
 /// Após `--`, somente estes comandos são reconhecidos como comandos.
 /// Qualquer outro conteúdo após `--` é tratado como comentário; assim,
 /// `-- Primeiro programa` é comentário e `-- mostrar (...)` é comando.
-const COMANDOS: &[&str] = &["mostrar", "imprimir", "falar", "show", "print", "say"];
+const COMANDOS: &[&str] = &[
+    "mostrar", "mostra", "imprimir", "falar", "diz", "show", "print", "say", "muestra",
+];
 
 fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
     let chars: Vec<char> = fonte.chars().collect();
@@ -293,6 +295,11 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
             continue;
         }
         if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        // Sinais de abertura do espanhol sao enfeite da frase: ¿...? e ¡...!
+        if c == '\u{00bf}' || c == '\u{00a1}' {
             i += 1;
             continue;
         }
@@ -328,8 +335,8 @@ fn lex(fonte: &str) -> Result<Vec<Tok>, ErroUm> {
         }
         inicio_linha = false;
         // texto entre aspas
-        if c == '"' || c == '\'' {
-            let aspas = c;
+        if c == '"' || c == '\'' || c == '\u{00ab}' {
+            let aspas = if c == '\u{00ab}' { '\u{00bb}' } else { c };
             i += 1;
             let mut s = String::new();
             let mut fechou = false;
@@ -496,6 +503,10 @@ enum ComandoTipo {
     /// O segundo campo e verdadeiro somente na forma com +.
     Usar(String, bool),
     DarErro(Expr),
+    /// apaga a caixinha "nome" (conversa): remove a caixinha.
+    Apagar(String),
+    /// tira (valor) da lista "lista" (conversa): remove a primeira ocorrencia.
+    TirarDaLista(Expr, Expr),
     Parar,
     Continuar,
     Expressao(Expr),
@@ -716,19 +727,580 @@ impl Parser {
         Ok(cmds)
     }
 
+    /// Artigos das formas de conversa: o/a/um/uma, the/a/an, el/la/un/una.
+    fn eh_artigo(&self) -> bool {
+        self.eh_alguma(&[
+            "o", "a", "os", "as", "um", "uma", "the", "an", "el", "la", "los", "las", "un",
+            "una",
+        ])
+    }
+
+    /// Consome um artigo opcional quando ele acompanha um nome ou texto:
+    /// mostra o brilho / show the shine / muestra el brillo. Nao consome
+    /// quando o artigo e a propria caixinha (mostra o, no fim da linha)
+    /// nem quando a palavra seguinte e uma preposicao de destino.
+    fn consumir_artigo(&mut self) {
+        if self.eh_artigo()
+            && (matches!(self.espiar(1).token, Token::Nome(_) | Token::Texto(_)))
+            && !self.espiar_alguma(1, &["para", "a", "to", "em", "in", "en", "de", "from"])
+        {
+            self.avancar();
+        }
+    }
+
+    /// Nome de caixinha nas formas de conversa, com artigo opcional e com
+    /// a palavra caixinha/fichinha/lista opcional antes do nome:
+    /// apaga a caixinha "brilho" / apaga o brilho / delete the box "shine".
+    fn nome_conversa(&mut self) -> Result<String, ErroUm> {
+        self.consumir_artigo();
+        if self.eh_alguma(&[
+            "caixinha", "fichinha", "lista", "box", "card", "list", "cajita", "ficha",
+        ]) && matches!(self.espiar(1).token, Token::Nome(_) | Token::Texto(_))
+        {
+            self.avancar();
+            self.consumir_artigo();
+        }
+        self.esperar_nome()
+    }
+
+    /// Expressao que designa uma lista nas formas de conversa:
+    /// em "frutas", na lista "frutas", da lista frutas, in the list fruits.
+    fn lista_conversa(&mut self) -> Result<Expr, ErroUm> {
+        self.consumir_artigo();
+        if self.eh_alguma(&["lista", "list"])
+            && matches!(self.espiar(1).token, Token::Nome(_) | Token::Texto(_))
+        {
+            self.avancar();
+            self.consumir_artigo();
+        }
+        self.expressao_com_nomes()
+    }
+
+    /// Condicao das formas de conversa: se o brilho for maior que 10.
+    fn condicao_conversa(&mut self) -> Result<Expr, ErroUm> {
+        self.consumir_artigo();
+        self.expressao_com_nomes()
+    }
+
+    fn palavra_inicia_comando(&self) -> bool {
+        if matches!(self.atual().token, Token::Nome(_)) && self.espiar_simbolo(1, "=") {
+            return true;
+        }
+        self.eh_alguma(&[
+            "mostrar", "mostra", "imprimir", "falar", "diz", "show", "print", "say",
+            "muestra", "mudar", "muda", "change", "cambiar", "cambia", "cria", "criar",
+            "create", "crear", "crea", "pergunta", "ask", "pregunta", "guarda", "save",
+            "apaga", "delete", "borra", "aumenta", "diminui", "adicionar", "adiciona",
+            "add", "se", "if", "si", "enquanto", "while", "mientras", "repetir",
+            "repete", "repeat", "repite", "para", "for", "parar", "stop", "continuar",
+            "continue", "devolver", "return", "tentar", "try", "importar", "import",
+            "dar", "a", "o", "the", "el", "la", "oi", "ola", "hello", "hola",
+            "obrigado", "tchau",
+        ])
+    }
+
+    /// Corpo de bloco nas duas formas: classica, em varias linhas e
+    /// terminada em fim, ou de conversa, em uma linha so depois de
+    /// virgula, dois-pontos, entao ou diretamente:
+    ///   se o brilho for maior que 10, mostra "brilhou"
+    ///   repete 3 vezes: mostra "oi"
+    /// O segundo valor indica se ainda e preciso esperar o fim.
+    fn corpo_conversa_ou_bloco(
+        &mut self,
+        paradas: &[&str],
+        quem: &str,
+    ) -> Result<(Vec<Comando>, bool), ErroUm> {
+        let linha_anterior = if self.pos > 0 {
+            self.toks[self.pos - 1].linha
+        } else {
+            self.linha()
+        };
+        let mut inline = false;
+        if self.eh_simbolo(",") || self.eh_simbolo(":") {
+            self.avancar();
+            if self.eh_alguma(&["entao", "then", "entonces"]) {
+                self.avancar();
+            }
+            inline = !matches!(self.atual().token, Token::NovaLinha | Token::Fim);
+        } else if self.eh_alguma(&["entao", "then", "entonces", "faca", "do", "hacer"]) {
+            let linha_entao = self.linha();
+            self.avancar();
+            inline = self.linha() == linha_entao && self.palavra_inicia_comando();
+        } else if self.linha() == linha_anterior && self.palavra_inicia_comando() {
+            inline = true;
+        }
+        if inline {
+            let comando = self.comando()?;
+            // Um fim opcional depois do corpo de uma linha e aceito:
+            // se cond, mostra "x"  seguido de fim na linha seguinte.
+            let posicao = self.pos;
+            self.pular_linhas();
+            if self.eh_fim() {
+                self.avancar();
+            } else {
+                self.pos = posicao;
+            }
+            return Ok((vec![comando], false));
+        }
+        Ok((self.bloco_ate_fim(paradas, quem)?, true))
+    }
+
     fn comando(&mut self) -> Result<Comando, ErroUm> {
         let linha = self.linha();
         let palavra = self.palavra_atual().unwrap_or_default();
+
+        // ---- formas de conversa (v0.5.0) --------------------------------
+        // Frases como a pessoa falaria, alem das formas classicas:
+        //   oi, cria uma caixinha chamada "brilho" com o valor 7
+        //   mostra o brilho
+        //   muda o brilho para 42
+        //   se o brilho for maior que 10, mostra "brilhou"
+        //   repete 3 vezes: mostra "oi"
+        //   pergunta "Qual eh o seu nome?" e guarda em "nome"
+        // Ingles e espanhol tem as formas equivalentes (secao 15 e 17 do
+        // dicionary.md). Nome entre aspas nunca e traduzido nem confundido.
+        let seguinte_eh_igual = self.espiar_simbolo(1, "=");
+        if !seguinte_eh_igual {
+            match palavra.as_str() {
+                // Saudacao e gentileza no inicio da frase sao aceitas e
+                // ignoradas: oi, mostra o brilho / por favor, mostra...
+                "oi" | "ola" | "hello" | "hi" | "hey" | "hola" => {
+                    if self.espiar_simbolo(1, ",") {
+                        self.avancar();
+                        self.avancar();
+                        return self.comando();
+                    }
+                    if matches!(self.espiar(1).token, Token::NovaLinha | Token::Fim) {
+                        self.avancar();
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::Mostrar(Expr {
+                                linha,
+                                tipo: ExprTipo::TextoPuro(
+                                    "Oi! Que bom te ver.".to_string(),
+                                ),
+                            }),
+                        });
+                    }
+                }
+                "please" => {
+                    self.avancar();
+                    if self.eh_simbolo(",") {
+                        self.avancar();
+                    }
+                    return self.comando();
+                }
+                "por" if self.espiar_palavra(1, "favor") => {
+                    self.avancar();
+                    self.avancar();
+                    if self.eh_simbolo(",") {
+                        self.avancar();
+                    }
+                    if matches!(self.atual().token, Token::NovaLinha | Token::Fim) {
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::Mostrar(Expr {
+                                linha,
+                                tipo: ExprTipo::TextoPuro("Claro!".to_string()),
+                            }),
+                        });
+                    }
+                    return self.comando();
+                }
+                // me mostra o brilho / me diz "oi"
+                "me" if self.espiar_alguma(
+                    1,
+                    &[
+                        "mostra", "mostrar", "diz", "fala", "muda", "mudar", "cria",
+                        "pergunta", "apaga", "show", "tell", "muestra",
+                    ],
+                ) =>
+                {
+                    self.avancar();
+                    return self.comando();
+                }
+                "obrigado" | "obrigada" | "thanks" | "gracias" => {
+                    self.avancar();
+                    if self.eh_simbolo(",") {
+                        self.avancar();
+                    }
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::Mostrar(Expr {
+                            linha,
+                            tipo: ExprTipo::TextoPuro("De nada!".to_string()),
+                        }),
+                    });
+                }
+                "tchau" | "bye" | "adios" => {
+                    self.avancar();
+                    if self.eh_simbolo(",") {
+                        self.avancar();
+                    }
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::Mostrar(Expr {
+                            linha,
+                            tipo: ExprTipo::TextoPuro("Tchau! Ate logo.".to_string()),
+                        }),
+                    });
+                }
+                // cria uma caixinha chamada "brilho" com o valor 7
+                // cria uma fichinha chamada "chaerin"
+                // cria uma lista chamada "frutas" com "maca", "banana"
+                // create a box called "shine" with value 7
+                // crea una cajita llamada "brillo" con el valor 7
+                "cria" | "criar" | "create" | "crear" | "crea"
+                    if (1..=5).any(|i| {
+                        !(1..i).any(|j| matches!(self.espiar(j).token, Token::NovaLinha))
+                            && self.espiar_alguma(
+                            i,
+                            &[
+                                "caixinha", "fichinha", "lista", "box", "card", "list",
+                                "cajita", "ficha", "chamada", "chamado", "called",
+                                "llamada", "llamado",
+                            ],
+                        )
+                    }) =>
+                {
+                    self.avancar(); // cria
+                    self.consumir_artigo();
+                    let mut especie = "caixinha";
+                    if self.eh_alguma(&["fichinha", "card", "ficha"]) {
+                        especie = "fichinha";
+                        self.avancar();
+                    } else if self.eh_alguma(&["lista", "list"]) {
+                        especie = "lista";
+                        self.avancar();
+                    } else if self.eh_alguma(&["caixinha", "box", "cajita"]) {
+                        self.avancar();
+                    }
+                    self.consumir_artigo();
+                    if self.eh_alguma(&["chamada", "chamado", "called", "llamada", "llamado"])
+                    {
+                        self.avancar();
+                    }
+                    if matches!(self.atual().token, Token::NovaLinha | Token::Fim) {
+                        return Err(ErroUm::novo(
+                            linha,
+                            "faltou o nome na frase de criacao",
+                        )
+                        .com_dica(
+                            "assim: cria uma caixinha chamada \"brilho\" com o valor 7",
+                        ));
+                    }
+                    let nome = self.esperar_nome()?;
+                    if especie == "fichinha" {
+                        if self.eh_alguma(&["com", "with", "con"]) {
+                            return Err(ErroUm::novo(
+                                linha,
+                                "a fichinha nasce vazia; as caixinhas entram depois",
+                            )
+                            .com_dica(format!(
+                                "cria uma fichinha chamada \"{0}\" e depois: adicionar a \"caixinha\" a \"{0}\"",
+                                nome
+                            )));
+                        }
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::CriarFichinha(nome),
+                        });
+                    }
+                    // com o valor 7 / with value 7 / con el valor 7 / = 7
+                    if self.eh_alguma(&["com", "with", "con"]) {
+                        self.avancar();
+                        self.consumir_artigo();
+                        if self.eh_alguma(&[
+                            "valor", "value", "itens", "items", "elementos", "elements",
+                        ]) {
+                            self.avancar();
+                            if self.eh_alguma(&["de", "of"]) {
+                                self.avancar();
+                            }
+                        }
+                    } else if self.eh_alguma(&["eh", "e", "is", "es"]) {
+                        self.avancar();
+                        if self.eh_alguma(&["igual", "equal"]) {
+                            self.avancar();
+                        }
+                        if self.eh_alguma(&["a", "to"]) {
+                            self.avancar();
+                        }
+                    } else if self.eh_simbolo("=") || self.eh_alguma(&["vale", "equals"]) {
+                        self.avancar();
+                    } else if matches!(self.atual().token, Token::NovaLinha | Token::Fim) {
+                        // cria uma caixinha chamada "x"  -> comeca com nada
+                        // cria uma lista chamada "x"     -> comeca vazia
+                        let valor = if especie == "lista" {
+                            ExprTipo::Lista(Vec::new())
+                        } else {
+                            ExprTipo::LiteralOuVar("nada".to_string(), None)
+                        };
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::CriarCaixinha(
+                                nome,
+                                Expr { linha, tipo: valor },
+                            ),
+                        });
+                    } else {
+                        return Err(ErroUm::novo(
+                            linha,
+                            format!("depois do nome \"{}\", era esperado 'com o valor'", nome),
+                        )
+                        .com_dica(format!(
+                            "assim: cria uma caixinha chamada \"{}\" com o valor 7",
+                            nome
+                        )));
+                    }
+                    let primeiro = self.expressao()?;
+                    if especie == "lista" && self.eh_simbolo(",") {
+                        let mut itens = vec![primeiro];
+                        while self.eh_simbolo(",") {
+                            self.avancar();
+                            if matches!(self.atual().token, Token::NovaLinha | Token::Fim) {
+                                break;
+                            }
+                            itens.push(self.expressao()?);
+                        }
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::CriarCaixinha(
+                                nome,
+                                Expr {
+                                    linha,
+                                    tipo: ExprTipo::Lista(itens),
+                                },
+                            ),
+                        });
+                    }
+                    // cria uma lista chamada "frutas" com "maca" tambem
+                    // e lista, mesmo com um item so.
+                    let valor = if especie == "lista"
+                        && !matches!(primeiro.tipo, ExprTipo::Lista(_))
+                    {
+                        Expr {
+                            linha,
+                            tipo: ExprTipo::Lista(vec![primeiro]),
+                        }
+                    } else {
+                        primeiro
+                    };
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::CriarCaixinha(nome, valor),
+                    });
+                }
+                // pergunta "Qual eh o seu nome?" e guarda em "nome"
+                // ask "What is your name?" and save in "name"
+                // pregunta "Como te llamas?" y guarda en "nombre"
+                // Sem o guarda, a resposta fica na caixinha "resposta".
+                "pergunta" | "ask" | "pregunta" if !self.espiar_simbolo(1, "(") => {
+                    self.avancar();
+                    // Sem o "e" logico: o e aqui e o da frase
+                    // "pergunta ... e guarda em ...".
+                    let pergunta = self.expr_comparacao()?;
+                    let mut destino = "resposta".to_string();
+                    let tem_e = self.eh_alguma(&["e", "and", "y"]);
+                    if tem_e
+                        && !self.espiar_alguma(
+                            1,
+                            &["guarda", "guardar", "save", "store"],
+                        )
+                    {
+                        return Err(ErroUm::novo(
+                            linha,
+                            "depois de pergunta, o esperado e guardar a resposta",
+                        )
+                        .com_dica(
+                            "assim: pergunta \"Qual eh o seu nome?\" e guarda em \"nome\"",
+                        ));
+                    }
+                    if tem_e {
+                        self.avancar();
+                    }
+                    if self.eh_alguma(&["guarda", "guardar", "save", "store"]) {
+                        self.avancar();
+                        // guarda a resposta em / save it in / guarda la respuesta en
+                        if self.eh_alguma(&["it"])
+                            || (self.eh_artigo()
+                                && self.espiar_alguma(1, &["resposta", "answer"]))
+                        {
+                            self.avancar();
+                            if self.eh_alguma(&["resposta", "answer"]) {
+                                self.avancar();
+                            }
+                        }
+                        self.esperar_alguma(
+                            &["em", "in", "en", "na", "no"],
+                            "assim: pergunta \"Qual eh o seu nome?\" e guarda em \"nome\"",
+                        )?;
+                        destino = self.nome_conversa()?;
+                    }
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::CriarCaixinha(
+                            destino,
+                            Expr {
+                                linha,
+                                tipo: ExprTipo::Chamada(
+                                    "perguntar".to_string(),
+                                    vec![pergunta],
+                                ),
+                            },
+                        ),
+                    });
+                }
+                // guarda 42 em "brilho" / save 42 in "shine" / guarda 42 en "brillo"
+                "guarda" | "guardar" | "save" | "store" => {
+                    self.avancar();
+                    if self.eh_alguma(&["o", "a", "the", "el", "la"])
+                        && self.espiar_alguma(1, &["valor", "value"])
+                    {
+                        self.avancar();
+                        self.avancar();
+                    } else {
+                        self.consumir_artigo();
+                    }
+                    let valor = self.expressao()?;
+                    self.esperar_alguma(
+                        &["em", "in", "en", "na", "no"],
+                        "assim: guarda 42 em \"brilho\"",
+                    )?;
+                    let nome = self.nome_conversa()?;
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::CriarCaixinha(nome, valor),
+                    });
+                }
+                // apaga a caixinha "brilho" / delete the box "shine"
+                // borra la cajita "brillo" / tira "uva" da lista "frutas"
+                "apaga" | "apagar" | "delete" | "remove" | "borra" | "elimina" | "tira"
+                | "quita" => {
+                    let quer_lista = palavra == "tira"
+                        || palavra == "quita"
+                        || (1..=8).any(|i| {
+                            !(1..i).any(|j| matches!(self.espiar(j).token, Token::NovaLinha))
+                                && self.espiar_alguma(i, &["lista", "list"])
+                        });
+                    self.avancar();
+                    if quer_lista {
+                        self.consumir_artigo();
+                        // Sem o acesso "de": o de aqui e o da frase
+                        // "tira \"uva\" da lista \"frutas\"".
+                        let valor = self.expr_termo()?;
+                        self.esperar_alguma(
+                            &["da", "do", "de", "from"],
+                            "assim: tira \"uva\" da lista \"frutas\"",
+                        )?;
+                        let lista = self.lista_conversa()?;
+                        return Ok(Comando {
+                            linha,
+                            tipo: ComandoTipo::TirarDaLista(valor, lista),
+                        });
+                    }
+                    let nome = self.nome_conversa()?;
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::Apagar(nome),
+                    });
+                }
+                // aumenta o brilho em 1 / increase the shine by 1
+                // aumenta el brillo en 1 / diminui o brilho em 1
+                "aumenta" | "aumentar" | "increase" | "diminui" | "diminuir"
+                | "decrease" | "disminuye" => {
+                    let sinal = if matches!(
+                        palavra.as_str(),
+                        "diminui" | "diminuir" | "decrease" | "disminuye"
+                    ) {
+                        "-"
+                    } else {
+                        "+"
+                    };
+                    self.avancar();
+                    let nome = self.nome_conversa()?;
+                    if self.eh_alguma(&["em", "de", "por", "by", "en"]) {
+                        self.avancar();
+                    }
+                    let quanto = self.expressao()?;
+                    let valor = Expr {
+                        linha,
+                        tipo: ExprTipo::Binaria(
+                            Box::new(Expr {
+                                linha,
+                                tipo: ExprTipo::Var(nome.clone()),
+                            }),
+                            sinal.to_string(),
+                            Box::new(quanto),
+                        ),
+                    };
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::Mudar(nome, valor),
+                    });
+                }
+                // para (sozinho) para a repeticao, como parar/stop.
+                // para cada continua sendo a repeticao da lista.
+                "para"
+                    if !self.espiar_alguma(1, &["cada", "each"])
+                        && (matches!(
+                            self.espiar(1).token,
+                            Token::NovaLinha | Token::Fim
+                        ) || self.espiar_alguma(1, &["ai", "por", "please"])) =>
+                {
+                    self.avancar();
+                    while self.eh_alguma(&["ai", "por", "favor", "please"]) {
+                        self.avancar();
+                    }
+                    return Ok(Comando {
+                        linha,
+                        tipo: ComandoTipo::Parar,
+                    });
+                }
+                _ => {}
+            }
+            // o brilho eh 42 / o brilho vale 42 / the shine is 42 /
+            // el brillo es 42 / brilho eh igual a 42
+            let artigo_e_nome = self.eh_artigo()
+                && matches!(self.espiar(1).token, Token::Nome(_) | Token::Texto(_))
+                && (self.espiar_alguma(2, &["eh", "e", "is", "es", "vale", "equals"])
+                    || self.espiar_simbolo(2, "="));
+            let nome_eh_igual = matches!(self.atual().token, Token::Nome(_))
+                && self.espiar_alguma(1, &["eh", "is", "es"])
+                && self.espiar_alguma(2, &["igual", "equal"]);
+            if artigo_e_nome || nome_eh_igual {
+                if artigo_e_nome {
+                    self.avancar();
+                }
+                let nome = self.esperar_nome()?;
+                if self.eh_alguma(&["eh", "e", "is", "es"]) {
+                    self.avancar();
+                    if self.eh_alguma(&["igual", "equal"]) {
+                        self.avancar();
+                    }
+                    if self.eh_alguma(&["a", "to"]) {
+                        self.avancar();
+                    }
+                } else if self.eh_simbolo("=") || self.eh_alguma(&["vale", "equals"]) {
+                    self.avancar();
+                }
+                let valor = self.expressao()?;
+                return Ok(Comando {
+                    linha,
+                    tipo: ComandoTipo::CriarCaixinha(nome, valor),
+                });
+            }
+        }
         // Portugues eh a lingua principal; ingles e espanhol sao apelidos
         // (aliases) das mesmas palavras. Nome entre aspas nunca eh traduzido.
         let palavra = match palavra.as_str() {
-            "the" | "el" | "la" | "los" | "las" | "create" | "crear" => "a",
-            "change" | "cambiar" => "mudar",
-            "add" | "anadir" | "agregar" | "put" => "adicionar",
-            "show" | "print" | "say" => "mostrar",
+            "the" | "el" | "la" | "los" | "las" | "create" | "crear" | "cria" | "crea" => "a",
+            "change" | "cambiar" | "muda" | "cambia" => "mudar",
+            "add" | "anadir" | "agregar" | "put" | "adiciona" | "anade" | "agrega" => "adicionar",
+            "show" | "print" | "say" | "mostra" | "muestra" | "diz" | "tell" => "mostrar",
             "if" | "si" => "se",
             "while" | "mientras" => "enquanto",
-            "repeat" => "repetir",
+            "repeat" | "repete" | "repite" => "repetir",
             "for" => "para",
             "magic" => "magia",
             "return" | "regresar" => "devolver",
@@ -785,21 +1357,14 @@ impl Parser {
             }
             "mudar" => {
                 self.avancar();
-                if self.eh_alguma(&["the", "el", "la", "a", "o"])
-                    && matches!(self.espiar(1).token, Token::Texto(_))
-                {
-                    self.avancar();
-                }
+                // muda o brilho para 42 / change the shine to 42
+                self.consumir_artigo();
                 let nome = self.esperar_nome()?;
                 if self.eh_alguma(&["de", "from"]) {
                     // mudar "campo" de "fichinha" para (valor)
                     // change "campo" from "fichinha" to (valor)
                     self.avancar();
-                    if self.eh_alguma(&["the", "el", "la", "a", "o"])
-                        && matches!(self.espiar(1).token, Token::Texto(_))
-                    {
-                        self.avancar();
-                    }
+                    self.consumir_artigo();
                     let ficha = self.esperar_nome()?;
                     if self.eh_alguma(&["para", "a", "to"]) {
                         self.avancar();
@@ -820,14 +1385,20 @@ impl Parser {
                 // add the "campo" to the "fichinha"
                 // anadir la "campo" a la "fichinha"
                 let artigos = ["a", "o", "the", "el", "la", "los", "las"];
-                let ligado = (self.eh_alguma(&artigos)
+                // adiciona "uva" a la lista "frutas" e lista, nao fichinha.
+                let quer_lista = (1..=8).any(|i| {
+                    !(1..i).any(|j| matches!(self.espiar(j).token, Token::NovaLinha))
+                        && self.espiar_alguma(i, &["lista", "list"])
+                });
+                let ligado = !quer_lista
+                    && ( (self.eh_alguma(&artigos)
                     && matches!(self.espiar(1).token, Token::Texto(_))
-                    && self.espiar_alguma(2, &["a", "to"]))
+                    && self.espiar_alguma(2, &["a", "to", "para"]))
                     || (matches!(self.atual().token, Token::Texto(_))
-                        && self.espiar_alguma(1, &["a", "to"])
+                        && self.espiar_alguma(1, &["a", "to", "para"])
                         && (matches!(self.espiar(2).token, Token::Texto(_))
                             || (self.espiar_alguma(2, &artigos)
-                                && matches!(self.espiar(3).token, Token::Texto(_)))));
+                                && matches!(self.espiar(3).token, Token::Texto(_))))));
                 if ligado {
                     if self.eh_alguma(&artigos) {
                         self.avancar();
@@ -842,15 +1413,16 @@ impl Parser {
                 } else {
                     let valor = self.expressao()?;
                     self.esperar_alguma(
-                        &["em", "in", "en", "to", "a"],
-                        "para inserir em uma lista: adicionar (valor) em \"lista\"",
+                        &["em", "in", "en", "to", "a", "na", "no"],
+                        "para inserir em uma lista: adiciona (valor) na lista \"frutas\"",
                     )?;
-                    let lista = self.expressao_com_nomes()?;
+                    let lista = self.lista_conversa()?;
                     ComandoTipo::AdicionarNaLista(valor, lista)
                 }
             }
             "mostrar" | "imprimir" | "falar" => {
                 self.avancar();
+                self.consumir_artigo();
                 if matches!(self.atual().token, Token::NovaLinha | Token::Fim) {
                     ComandoTipo::Mostrar(Expr {
                         linha,
@@ -863,69 +1435,113 @@ impl Parser {
             "se" => {
                 self.avancar();
                 let mut ramos = Vec::new();
-                let cond = self.expressao_com_nomes()?;
-                if self.eh_alguma(&["entao", "then", "entonces"]) {
-                    self.avancar();
-                }
-                let corpo = self.bloco_ate_fim(&["senao"], "se")?;
+                let cond = self.condicao_conversa()?;
+                let (corpo, precisa_fim) =
+                    self.corpo_conversa_ou_bloco(&["senao"], "se")?;
                 ramos.push((cond, corpo));
                 let mut senao = None;
-                loop {
+                if !precisa_fim {
+                    // se cond, mostra "a" senao mostra "b"
+                    let posicao = self.pos;
                     self.pular_linhas();
                     if self.eh_senao() {
                         self.consumir_senao();
                         if self.eh_alguma(&["se", "if", "si"]) {
                             self.avancar();
-                            let cond = self.expressao_com_nomes()?;
+                            let cond = self.condicao_conversa()?;
+                            let (corpo, _) =
+                                self.corpo_conversa_ou_bloco(&["senao"], "se")?;
+                            ramos.push((cond, corpo));
+                        } else {
+                            if self.eh_simbolo(",") || self.eh_simbolo(":") {
+                                self.avancar();
+                            }
                             if self.eh_alguma(&["entao", "then", "entonces"]) {
                                 self.avancar();
                             }
-                            let corpo = self.bloco_ate_fim(&["senao"], "se")?;
-                            ramos.push((cond, corpo));
-                            continue;
+                            if matches!(self.atual().token, Token::NovaLinha | Token::Fim)
+                            {
+                                senao = Some(self.bloco_ate_fim(&[], "se")?);
+                                self.pular_linhas();
+                                self.esperar_fim("se")?;
+                            } else {
+                                senao = Some(vec![self.comando()?]);
+                            }
                         }
-                        if self.eh_alguma(&["entao", "then", "entonces"]) {
-                            self.avancar();
-                        }
-                        senao = Some(self.bloco_ate_fim(&[], "se")?);
+                    } else {
+                        self.pos = posicao;
                     }
-                    break;
+                    ComandoTipo::Se(ramos, senao)
+                } else {
+                    loop {
+                        self.pular_linhas();
+                        if self.eh_senao() {
+                            self.consumir_senao();
+                            if self.eh_alguma(&["se", "if", "si"]) {
+                                self.avancar();
+                                let cond = self.condicao_conversa()?;
+                                let (corpo, _) =
+                                    self.corpo_conversa_ou_bloco(&["senao"], "se")?;
+                                ramos.push((cond, corpo));
+                                continue;
+                            }
+                            if self.eh_alguma(&["entao", "then", "entonces"]) {
+                                self.avancar();
+                            }
+                            senao = Some(self.bloco_ate_fim(&[], "se")?);
+                        }
+                        break;
+                    }
+                    self.pular_linhas();
+                    self.esperar_fim("se")?;
+                    ComandoTipo::Se(ramos, senao)
                 }
-                self.pular_linhas();
-                self.esperar_fim("se")?;
-                ComandoTipo::Se(ramos, senao)
             }
             "enquanto" => {
                 self.avancar();
-                let cond = self.expressao_com_nomes()?;
-                if self.eh_alguma(&["entao", "then", "entonces", "faca", "do", "hacer"]) {
-                    self.avancar();
+                let cond = self.condicao_conversa()?;
+                let (corpo, precisa_fim) =
+                    self.corpo_conversa_ou_bloco(&[], "enquanto")?;
+                if precisa_fim {
+                    self.pular_linhas();
+                    self.esperar_fim("enquanto")?;
                 }
-                let corpo = self.bloco_ate_fim(&[], "enquanto")?;
-                self.pular_linhas();
-                self.esperar_fim("enquanto")?;
                 ComandoTipo::Enquanto(cond, corpo)
             }
             "repetir" => {
                 self.avancar();
+                self.consumir_artigo();
                 let vezes = self.expressao()?;
                 if self.eh_alguma(&["vezes", "vez", "times", "veces"]) {
                     self.avancar();
                 }
-                let corpo = self.bloco_ate_fim(&[], "repetir")?;
-                self.pular_linhas();
-                self.esperar_fim("repetir")?;
+                let (corpo, precisa_fim) =
+                    self.corpo_conversa_ou_bloco(&[], "repetir")?;
+                if precisa_fim {
+                    self.pular_linhas();
+                    self.esperar_fim("repetir")?;
+                }
                 ComandoTipo::Repetir(vezes, corpo)
             }
             "para" => {
                 self.avancar();
-                self.esperar_alguma(&["cada", "each"], "assim: para cada \"item\" em \"lista\"")?;
+                self.esperar_alguma(
+                    &["cada", "each"],
+                    "assim: para cada item da lista \"frutas\": mostra o item",
+                )?;
+                self.consumir_artigo();
                 let item = self.esperar_nome()?;
-                self.esperar_alguma(&["em", "in", "en"], "assim: para cada \"item\" em \"lista\"")?;
-                let lista = self.expressao_com_nomes()?;
-                let corpo = self.bloco_ate_fim(&[], "para cada")?;
-                self.pular_linhas();
-                self.esperar_fim("para cada")?;
+                self.esperar_alguma(
+                    &["em", "in", "en", "da", "do", "de", "from", "na", "no"],
+                    "assim: para cada item da lista \"frutas\": mostra o item",
+                )?;
+                let lista = self.lista_conversa()?;
+                let (corpo, precisa_fim) =
+                    self.corpo_conversa_ou_bloco(&[], "para cada")?;
+                if precisa_fim {
+                    self.pular_linhas();
+                    self.esperar_fim("para cada")?;
+                }
                 ComandoTipo::ParaCada(item, lista, corpo)
             }
             "magia" => {
@@ -1152,6 +1768,23 @@ impl Parser {
             } else {
                 self.comparacao_palavra()
             }
+        } else if self.eh_alguma(&["for", "seja"])
+            && self.espiar_alguma(
+                1,
+                &["maior", "menor", "igual", "diferente", "greater", "less"],
+            )
+        {
+            // se o brilho for maior que 10 / for igual a 42
+            self.avancar(); // for / seja
+            if self.eh_alguma(&["igual", "equal"]) {
+                self.avancar();
+                if self.eh_alguma(&["a", "to"]) {
+                    self.avancar();
+                }
+                Some("==")
+            } else {
+                self.comparacao_palavra()
+            }
         } else if self.eh_alguma(&["igual", "equal", "equals"]) {
             self.avancar();
             if self.eh_alguma(&["a", "to"]) {
@@ -1173,6 +1806,17 @@ impl Parser {
                     self.avancar();
                 }
                 let dir = self.expr_soma()?;
+                // Alemao e holandes colocam o verbo no fim da frase:
+                // wenn die fofura groesser als 10 ist, zeige ...
+                // traduzido: se a fofura maior que 10 eh, mostra ...
+                if self.eh_alguma(&["eh", "is", "es"])
+                    && (self.espiar_simbolo(1, ",")
+                        || self.espiar_simbolo(1, ":")
+                        || self.espiar_alguma(1, &["entao", "then", "entonces"])
+                        || matches!(self.espiar(1).token, Token::NovaLinha | Token::Fim))
+                {
+                    self.avancar();
+                }
                 Ok(Expr {
                     linha,
                     tipo: ExprTipo::Binaria(Box::new(esq), op.into(), Box::new(dir)),
@@ -1536,6 +2180,631 @@ fn analisar(fonte: &str) -> Result<Vec<Comando>, ErroUm> {
     parser.programa()
 }
 
+// ---------------------------------------------------------------- UniSpeakEngine
+//
+// Extensao oficial `importar + "unispeak"`: o programa passa a entender
+// palavras-chave de outras linguas (frances, alemao, italiano e holandes
+// no mapa atual), traduzindo por contexto para o portugues canonico da UM
+// antes da analise sintatica. O mapa vive em `unispeak.json`, na raiz do
+// repositorio, e e embutido no executavel com include_str!; lingua nova
+// significa acrescentar uma entrada nesse arquivo.
+//
+// Regras de contexto:
+// - nomes e textos entre aspas nunca sao traduzidos;
+// - comentarios nao sao traduzidos (exceto `-- mostrar` e equivalentes);
+// - palavra depois de ponto (campo de fichinha) nao e traduzida;
+// - palavra seguida de `=` ou `:` e nome de caixinha ou chave de mapa;
+// - palavra depois de chamada/appellee/genannt/chiamata/genaamd e nome;
+// - artigos so sao traduzidos quando acompanham um nome ou texto;
+// - a lingua predominante e detectada pela contagem de palavras-chave,
+//   o que resolve ambiguidades entre linguas, como `si` (frances: se;
+//   italiano: sim, fora do inicio do comando).
+// Sem importar a extensao, palavra estrangeira continua sendo erro normal.
+// A unica excecao e a linha de importacao, reconhecida nas linguas do
+// mapa: importer/importieren/importare/importeer + "unispeak".
+
+const UNISPEAK_JSON: &str = include_str!("../unispeak.json");
+
+const BOOTSTRAP_UNISPEAK: &[&str] = &[
+    "importar",
+    "import",
+    "importer",
+    "importieren",
+    "importare",
+    "importeer",
+];
+
+struct LinguaUniSpeak {
+    chave: String,
+    codigo: String,
+    nome: String,
+    palavras: HashMap<String, String>,
+    frases: HashMap<String, String>,
+}
+
+struct MapaUniSpeak {
+    versao: String,
+    linguas: Vec<LinguaUniSpeak>,
+}
+
+fn campos_do_mapa(valor: &Valor) -> Vec<(String, Valor)> {
+    match valor {
+        Valor::Objeto(o) => o
+            .borrow()
+            .campos
+            .iter()
+            .map(|(k, c)| (k.clone(), c.borrow().clone()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn texto_do_campo(campos: &[(String, Valor)], chave: &str) -> String {
+    campos
+        .iter()
+        .find(|(k, _)| k == chave)
+        .and_then(|(_, v)| match v {
+            Valor::Texto(t) => Some(t.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+fn mapa_de_textos(valor: Option<&Valor>) -> HashMap<String, String> {
+    let mut mapa = HashMap::new();
+    if let Some(valor) = valor {
+        for (chave, item) in campos_do_mapa(valor) {
+            if let Valor::Texto(canonico) = item {
+                mapa.insert(norm_unispeak(&chave), canonico);
+            }
+        }
+    }
+    mapa
+}
+
+/// Le o mapa embutido de unispeak.json com o analisador JSON da propria UM.
+fn carregar_unispeak() -> MapaUniSpeak {
+    let vazio = MapaUniSpeak {
+        versao: "0.0.0".to_string(),
+        linguas: Vec::new(),
+    };
+    let Ok(valor) = json_para_valor(UNISPEAK_JSON) else {
+        return vazio;
+    };
+    let campos = campos_do_mapa(&valor);
+    let versao = texto_do_campo(&campos, "versao");
+    let mut linguas = Vec::new();
+    if let Some((_, linguas_valor)) = campos.iter().find(|(k, _)| k == "linguas") {
+        for (chave, lingua_valor) in campos_do_mapa(linguas_valor) {
+            let campos_lingua = campos_do_mapa(&lingua_valor);
+            let palavras = mapa_de_textos(
+                campos_lingua
+                    .iter()
+                    .find(|(k, _)| k == "palavras")
+                    .map(|(_, v)| v),
+            );
+            let frases = mapa_de_textos(
+                campos_lingua
+                    .iter()
+                    .find(|(k, _)| k == "frases")
+                    .map(|(_, v)| v),
+            );
+            linguas.push(LinguaUniSpeak {
+                chave,
+                codigo: texto_do_campo(&campos_lingua, "codigo"),
+                nome: texto_do_campo(&campos_lingua, "nome"),
+                palavras,
+                frases,
+            });
+        }
+    }
+    MapaUniSpeak {
+        versao: if versao.is_empty() {
+            "0.0.0".to_string()
+        } else {
+            versao
+        },
+        linguas,
+    }
+}
+
+/// Normalizacao do UniSpeak: minusculas, sem acentos, ß vira ss, œ vira oe.
+fn norm_unispeak(s: &str) -> String {
+    let mut saida = String::new();
+    for c in s.chars() {
+        match c {
+            'ß' | 'ẞ' => saida.push_str("ss"),
+            'œ' | 'Œ' => saida.push_str("oe"),
+            'æ' | 'Æ' => saida.push_str("ae"),
+            '\'' | '\u{2019}' => saida.push(' '),
+            outro => {
+                let base = match outro {
+                    'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
+                    'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
+                    'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
+                    'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'ø' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => 'o',
+                    'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
+                    'ç' | 'Ç' => 'c',
+                    'ñ' | 'Ñ' => 'n',
+                    'ÿ' | 'ý' => 'y',
+                    outro => outro.to_ascii_lowercase(),
+                };
+                saida.push(base);
+            }
+        }
+    }
+    saida.trim().to_string()
+}
+
+#[derive(Clone, Debug)]
+enum ParteUniSpeak {
+    Palavra(String),
+    Texto(String),
+    Outro(String),
+}
+
+/// Separa o comentario do codigo de uma linha, sem tocar em textos.
+/// `-- palavra` so e codigo quando a palavra e um comando de mostrar
+/// (na lingua do programa ou em portugues); nos demais casos, e comentario.
+fn separar_comentario_unispeak(linha: &str, mapa: &MapaUniSpeak) -> (String, String) {
+    let aparada = linha.trim_start();
+    if aparada.starts_with("--") {
+        let resto = aparada[2..].trim_start();
+        let primeira: String = resto
+            .chars()
+            .take_while(|c| c.is_alphabetic() || *c == '_')
+            .collect();
+        let chave = norm_unispeak(&primeira);
+        let eh_comando = COMANDOS.contains(&chave.as_str())
+            || mapa.linguas.iter().any(|lingua| {
+                matches!(
+                    lingua.palavras.get(&chave).map(|v| v.as_str()),
+                    Some("mostrar") | Some("mostra")
+                )
+            });
+        if !eh_comando {
+            return (String::new(), linha.to_string());
+        }
+        return (linha.to_string(), String::new());
+    }
+    let chars: Vec<char> = linha.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' || c == '\u{00ab}' {
+            let fecha = if c == '\u{00ab}' { '\u{00bb}' } else { c };
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\\' {
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == fecha {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if c == '#' {
+            let corte: usize = chars[..i].iter().map(|c| c.len_utf8()).sum();
+            return (linha[..corte].to_string(), linha[corte..].to_string());
+        }
+        i += 1;
+    }
+    (linha.to_string(), String::new())
+}
+
+fn tokenizar_unispeak(codigo: &str) -> Vec<ParteUniSpeak> {
+    let chars: Vec<char> = codigo.chars().collect();
+    let mut partes = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' || c == '\'' || c == '\u{00ab}' {
+            let fecha = if c == '\u{00ab}' { '\u{00bb}' } else { c };
+            let inicio = i;
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '\\' && i + 1 < chars.len() {
+                    i += 2;
+                    continue;
+                }
+                if chars[i] == fecha {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            partes.push(ParteUniSpeak::Texto(
+                chars[inicio..i].iter().collect(),
+            ));
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let inicio = i;
+            while i < chars.len()
+                && (chars[i].is_alphanumeric()
+                    || chars[i] == '_'
+                    || ((chars[i] == '\'' || chars[i] == '\u{2019}')
+                        && i + 1 < chars.len()
+                        && chars[i + 1].is_alphabetic()))
+            {
+                i += 1;
+            }
+            partes.push(ParteUniSpeak::Palavra(
+                chars[inicio..i].iter().collect(),
+            ));
+            continue;
+        }
+        partes.push(ParteUniSpeak::Outro(c.to_string()));
+        i += 1;
+    }
+    partes
+}
+
+fn eh_significativa(parte: &ParteUniSpeak) -> bool {
+    match parte {
+        ParteUniSpeak::Palavra(_) | ParteUniSpeak::Texto(_) => true,
+        ParteUniSpeak::Outro(s) => !s.trim().is_empty(),
+    }
+}
+
+fn palavra_da_parte(parte: &ParteUniSpeak) -> Option<&str> {
+    match parte {
+        ParteUniSpeak::Palavra(p) => Some(p),
+        _ => None,
+    }
+}
+
+fn conteudo_do_texto(parte: &ParteUniSpeak) -> Option<String> {
+    match parte {
+        ParteUniSpeak::Texto(t) => {
+            let mut chars = t.chars();
+            let _ = chars.next();
+            let mut conteudo: String = chars.collect();
+            if conteudo.ends_with('"')
+                || conteudo.ends_with('\'')
+                || conteudo.ends_with('\u{00bb}')
+            {
+                conteudo.pop();
+            }
+            Some(conteudo)
+        }
+        _ => None,
+    }
+}
+
+/// A linha de importacao da extensao, em qualquer lingua do mapa:
+/// importar/importer/importieren/importare/importeer + "unispeak".
+fn tem_bootstrap_unispeak(fonte: &str) -> bool {
+    let mapa = carregar_unispeak();
+    for linha in fonte.lines() {
+        let (codigo, _) = separar_comentario_unispeak(linha, &mapa);
+        let partes = tokenizar_unispeak(&codigo);
+        let significativas: Vec<&ParteUniSpeak> =
+            partes.iter().filter(|p| eh_significativa(p)).collect();
+        for janela in significativas.windows(3) {
+            let palavra_ok = palavra_da_parte(janela[0])
+                .map(|p| BOOTSTRAP_UNISPEAK.contains(&norm_unispeak(p).as_str()))
+                .unwrap_or(false);
+            let mais_ok =
+                matches!(janela[1], ParteUniSpeak::Outro(s) if s == "+");
+            let nome_ok = conteudo_do_texto(janela[2])
+                .map(|t| norm_unispeak(&t) == "unispeak")
+                .unwrap_or(false);
+            if palavra_ok && mais_ok && nome_ok {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn pontos_unispeak(fonte: &str) -> usize {
+    let mapa = carregar_unispeak();
+    let codigos: Vec<Vec<ParteUniSpeak>> = fonte
+        .split('\n')
+        .map(|linha| {
+            let (codigo, _) = separar_comentario_unispeak(linha, &mapa);
+            tokenizar_unispeak(&codigo)
+        })
+        .collect();
+    mapa.linguas
+        .iter()
+        .map(|lingua| {
+            codigos
+                .iter()
+                .flat_map(|partes| partes.iter())
+                .filter_map(|parte| palavra_da_parte(parte).map(norm_unispeak))
+                .filter(|palavra| {
+                    lingua
+                        .palavras
+                        .get(palavra)
+                        .map(|canonico| canonico != palavra)
+                        .unwrap_or(false)
+                })
+                .count()
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+fn detectar_lingua_unispeak(
+    linhas: &[Vec<ParteUniSpeak>],
+    mapa: &MapaUniSpeak,
+) -> Option<usize> {
+    let mut melhor: Option<(usize, usize)> = None;
+    for (indice, lingua) in mapa.linguas.iter().enumerate() {
+        let mut pontos = 0usize;
+        for partes in linhas {
+            let palavras: Vec<String> = partes
+                .iter()
+                .filter_map(|p| palavra_da_parte(p).map(norm_unispeak))
+                .collect();
+            for (posicao, palavra) in palavras.iter().enumerate() {
+                if let Some(canonico) = lingua.palavras.get(palavra) {
+                    if canonico != palavra {
+                        pontos += 1;
+                    }
+                }
+                for tamanho in 2..=4 {
+                    if posicao + tamanho <= palavras.len() {
+                        let frase = palavras[posicao..posicao + tamanho].join(" ");
+                        if lingua.frases.contains_key(&frase) {
+                            pontos += 3;
+                        }
+                    }
+                }
+            }
+        }
+        if pontos > 0 && melhor.map(|(_, p)| pontos > p).unwrap_or(true) {
+            melhor = Some((indice, pontos));
+        }
+    }
+    melhor.map(|(indice, _)| indice)
+}
+
+fn traduzir_linha_unispeak(
+    partes: &[ParteUniSpeak],
+    lingua: Option<&LinguaUniSpeak>,
+) -> String {
+    let significativas: Vec<usize> = partes
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| eh_significativa(p))
+        .map(|(i, _)| i)
+        .collect();
+    let posicao_significativa = |indice: usize| {
+        significativas
+            .iter()
+            .position(|i| *i == indice)
+            .unwrap_or(usize::MAX)
+    };
+    let mut saida = String::new();
+    let mut i = 0usize;
+    while i < partes.len() {
+        let ParteUniSpeak::Palavra(palavra) = &partes[i] else {
+            match &partes[i] {
+                ParteUniSpeak::Texto(t) => saida.push_str(t),
+                ParteUniSpeak::Outro(s) => saida.push_str(s),
+                ParteUniSpeak::Palavra(_) => unreachable!(),
+            }
+            i += 1;
+            continue;
+        };
+        let chave = norm_unispeak(palavra);
+        let pos = posicao_significativa(i);
+        let anterior = if pos > 0 {
+            Some(&partes[significativas[pos - 1]])
+        } else {
+            None
+        };
+        let seguinte = significativas.get(pos + 1).map(|j| &partes[*j]);
+        let depois_do_seguinte = significativas.get(pos + 2).map(|j| &partes[*j]);
+
+        // Linha de importacao: sempre vira importar + "unispeak".
+        if BOOTSTRAP_UNISPEAK.contains(&chave.as_str())
+            && matches!(seguinte, Some(ParteUniSpeak::Outro(s)) if s == "+")
+            && depois_do_seguinte
+                .and_then(conteudo_do_texto)
+                .map(|t| norm_unispeak(&t) == "unispeak")
+                .unwrap_or(false)
+        {
+            saida.push_str("importar");
+            i += 1;
+            continue;
+        }
+
+        let Some(lingua) = lingua else {
+            saida.push_str(palavra);
+            i += 1;
+            continue;
+        };
+
+        // Contextos em que a palavra e nome, e nao palavra-chave.
+        let depois_de_ponto =
+            matches!(anterior, Some(ParteUniSpeak::Outro(s)) if s == ".");
+        let antes_de_igual_ou_dois_pontos =
+            matches!(seguinte, Some(ParteUniSpeak::Outro(s)) if s == "=")
+                || (matches!(seguinte, Some(ParteUniSpeak::Outro(s)) if s == ":")
+                    && matches!(anterior, Some(ParteUniSpeak::Outro(s)) if s == "{" || s == ","));
+        let depois_de_chamada = anterior
+            .and_then(palavra_da_parte)
+            .map(|p| {
+                let anterior_chave = norm_unispeak(p);
+                anterior_chave == "chamada"
+                    || lingua
+                        .palavras
+                        .get(&anterior_chave)
+                        .map(|v| v == "chamada")
+                        .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        // Nome igual a uma palavra-chave, depois de artigo, e nome:
+        // montre le montre (a caixinha chamada "montre").
+        let depois_de_artigo = anterior
+            .and_then(palavra_da_parte)
+            .map(|p| {
+                lingua
+                    .palavras
+                    .get(&norm_unispeak(p))
+                    .map(|v| matches!(v.as_str(), "a" | "o" | "um" | "uma" | "os" | "as"))
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false);
+        let eh_verbo = lingua
+            .palavras
+            .get(&chave)
+            .map(|v| {
+                matches!(
+                    v.as_str(),
+                    "mostra" | "mostrar" | "muda" | "cria" | "pergunta" | "guarda"
+                        | "apaga" | "aumenta" | "diminui" | "adiciona" | "repete"
+                )
+            })
+            .unwrap_or(false);
+        if depois_de_ponto
+            || antes_de_igual_ou_dois_pontos
+            || depois_de_chamada
+            || (depois_de_artigo && eh_verbo)
+        {
+            saida.push_str(palavra);
+            i += 1;
+            continue;
+        }
+
+        // Frases primeiro, da mais longa para a mais curta.
+        let mut traduziu_frase = false;
+        for tamanho in (2..=4).rev() {
+            let mut indices = vec![i];
+            let mut j = i;
+            while indices.len() < tamanho {
+                // Proxima palavra separada somente por espacos.
+                let mut k = j + 1;
+                let mut so_espacos = true;
+                while k < partes.len() {
+                    match &partes[k] {
+                        ParteUniSpeak::Outro(s) if s.trim().is_empty() => k += 1,
+                        ParteUniSpeak::Palavra(_) => break,
+                        _ => {
+                            so_espacos = false;
+                            break;
+                        }
+                    }
+                }
+                if !so_espacos || k >= partes.len() {
+                    break;
+                }
+                indices.push(k);
+                j = k;
+            }
+            if indices.len() != tamanho {
+                continue;
+            }
+            let frase = indices
+                .iter()
+                .map(|indice| {
+                    norm_unispeak(palavra_da_parte(&partes[*indice]).unwrap_or(""))
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            if let Some(canonico) = lingua.frases.get(&frase) {
+                saida.push_str(canonico);
+                i = indices[tamanho - 1] + 1;
+                traduziu_frase = true;
+                break;
+            }
+        }
+        if traduziu_frase {
+            continue;
+        }
+
+        // si: frances e "se"; italiano e "sim", exceto no inicio do comando.
+        if chave == "si" && lingua.palavras.contains_key("si") {
+            let no_inicio = pos == 0
+                || matches!(anterior, Some(ParteUniSpeak::Outro(s)) if s == "," || s == ":");
+            if lingua.codigo == "it" && !no_inicio {
+                saida.push_str("sim");
+            } else {
+                saida.push_str("se");
+            }
+            i += 1;
+            continue;
+        }
+
+        match lingua.palavras.get(&chave) {
+            Some(canonico) => {
+                let eh_artigo = matches!(
+                    canonico.as_str(),
+                    "a" | "o" | "um" | "uma" | "os" | "as"
+                );
+                let acompanha_nome = matches!(
+                    seguinte,
+                    Some(ParteUniSpeak::Palavra(_)) | Some(ParteUniSpeak::Texto(_))
+                );
+                if eh_artigo && !acompanha_nome {
+                    saida.push_str(palavra);
+                } else {
+                    saida.push_str(canonico);
+                }
+            }
+            None => saida.push_str(palavra),
+        }
+        i += 1;
+    }
+    saida
+}
+
+/// Traduz um programa de uma lingua do mapa para o portugues canonico da
+/// UM, preservando linhas, textos, nomes entre aspas e comentarios.
+pub fn traduzir_unispeak(fonte: &str) -> String {
+    let mapa = carregar_unispeak();
+    let mut codigos: Vec<Vec<ParteUniSpeak>> = Vec::new();
+    let mut comentarios: Vec<String> = Vec::new();
+    for linha in fonte.split('\n') {
+        let (codigo, comentario) = separar_comentario_unispeak(linha, &mapa);
+        codigos.push(tokenizar_unispeak(&codigo));
+        comentarios.push(comentario);
+    }
+    let lingua = detectar_lingua_unispeak(&codigos, &mapa)
+        .map(|indice| &mapa.linguas[indice]);
+    codigos
+        .iter()
+        .zip(comentarios.iter())
+        .map(|(partes, comentario)| {
+            let mut linha = traduzir_linha_unispeak(partes, lingua);
+            linha.push_str(comentario);
+            linha
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Prepara a fonte para analise: com a extensao importada (ou ja ativa no
+/// terminal interativo), traduz; sem importar, nao traduz nada.
+fn preparar_fonte_unispeak(fonte: &str, ja_ativo: bool) -> (String, bool) {
+    if ja_ativo || tem_bootstrap_unispeak(fonte) {
+        (traduzir_unispeak(fonte), true)
+    } else {
+        (fonte.to_string(), false)
+    }
+}
+
+pub fn unispeak_versao_mapa() -> String {
+    carregar_unispeak().versao
+}
+
+pub fn unispeak_linguas_disponiveis() -> Vec<String> {
+    carregar_unispeak()
+        .linguas
+        .iter()
+        .map(|lingua| format!("{} - {} ({})", lingua.codigo, lingua.nome, lingua.chave))
+        .collect()
+}
+
+
 // ---------------------------------------------------------------- interpretador
 
 enum Fluxo {
@@ -1563,6 +2832,8 @@ pub struct Interpretador {
     /// Pasta do usuario da UM (~/.um ou $UM_HOME); os testes podem trocar.
     pasta_usuario: Option<PathBuf>,
     profundidade: usize,
+    /// Verdadeiro depois de importar + "unispeak" nesta sessao.
+    unispeak_ativo: bool,
     semente: u64,
     pub ultima_expressao: Option<Valor>,
 }
@@ -1586,6 +2857,7 @@ impl Interpretador {
             extensoes_carregadas: HashSet::new(),
             pasta_usuario: None,
             profundidade: 0,
+            unispeak_ativo: false,
             semente,
             ultima_expressao: None,
         }
@@ -1620,9 +2892,23 @@ impl Interpretador {
     }
 
     pub fn executar_fonte(&mut self, fonte: &str) -> Result<(), Falha> {
-        let comandos = analisar(fonte).map_err(Falha::Erro)?;
-        self.executar_bloco(&comandos)?;
-        Ok(())
+        let (fonte_preparada, ativo) = preparar_fonte_unispeak(fonte, self.unispeak_ativo);
+        self.unispeak_ativo = ativo;
+        let resultado = analisar(&fonte_preparada)
+            .map_err(Falha::Erro)
+            .and_then(|comandos| self.executar_bloco(&comandos).map(|_| ()));
+        match resultado {
+            Ok(()) => Ok(()),
+            Err(Falha::Erro(mut erro)) if !ativo && pontos_unispeak(fonte) >= 7 => {
+                let dica = "se o programa estiver em outra lingua (frances, alemao, italiano ou holandes), importe a UniSpeakEngine na primeira linha: importar + \"unispeak\" (na lingua do programa: importer, importieren, importare ou importeer + \"unispeak\")";
+                erro.dica = Some(match erro.dica {
+                    Some(atual) => format!("{}. {}", atual, dica),
+                    None => dica.to_string(),
+                });
+                Err(Falha::Erro(erro))
+            }
+            Err(falha) => Err(falha),
+        }
     }
 
     fn executar_bloco(&mut self, comandos: &[Comando]) -> Resultado<Fluxo> {
@@ -1845,6 +3131,66 @@ impl Interpretador {
                     self.carregar_biblioteca(nome, linha)?;
                 }
                 Ok(Fluxo::Normal)
+            }
+            ComandoTipo::Apagar(nome) => {
+                let mut apagou = false;
+                for escopo in self.escopos.iter_mut().rev() {
+                    if escopo.remove(nome).is_some() {
+                        apagou = true;
+                        break;
+                    }
+                }
+                if apagou {
+                    Ok(Fluxo::Normal)
+                } else {
+                    Err(Falha::Erro(
+                        ErroUm::novo(
+                            linha,
+                            format!("a caixinha \"{}\" ainda não existe, então não dá para apagar", nome),
+                        )
+                        .com_dica(format!(
+                            "cria ela primeiro: cria uma caixinha chamada \"{}\" com o valor 0",
+                            nome
+                        )),
+                    ))
+                }
+            }
+            ComandoTipo::TirarDaLista(valor_expr, lista_expr) => {
+                let valor = self.avaliar(valor_expr)?;
+                let lista = self.avaliar(lista_expr)?;
+                match lista {
+                    Valor::Lista(l) => {
+                        let mut itens = l.borrow_mut();
+                        match itens
+                            .iter()
+                            .position(|item| valores_iguais(item, &valor, 0))
+                        {
+                            Some(posicao) => {
+                                itens.remove(posicao);
+                                Ok(Fluxo::Normal)
+                            }
+                            None => Err(Falha::Erro(
+                                ErroUm::novo(
+                                    linha,
+                                    format!(
+                                        "a lista não contém {}",
+                                        mostrar_valor(&valor)
+                                    ),
+                                )
+                                .com_dica(
+                                    "confira o valor, ou coloca ele antes: adiciona (valor) na lista \"frutas\"",
+                                ),
+                            )),
+                        }
+                    }
+                    outro => Err(Falha::erro(
+                        linha,
+                        format!(
+                            "tira da lista aplica-se somente a listas; o valor informado é {}",
+                            outro.tipo()
+                        ),
+                    )),
+                }
             }
             ComandoTipo::DarErro(expr) => {
                 let valor = self.avaliar(expr)?;
@@ -2251,7 +3597,10 @@ impl Interpretador {
             return Ok(());
         }
         self.bibliotecas_carregadas.insert(chave);
-        let comandos = analisar(fonte).map_err(Falha::Erro)?;
+        // Biblioteca ou extensao propria pode importar o UniSpeak na
+        // propria fonte; a traducao vale somente para aquela fonte.
+        let (fonte, _) = preparar_fonte_unispeak(fonte, false);
+        let comandos = analisar(&fonte).map_err(Falha::Erro)?;
         let pasta_anterior = self.pasta_base.clone();
         if let Some(pasta) = pasta_da_fonte {
             self.pasta_base = pasta;
@@ -2323,7 +3672,7 @@ impl Interpretador {
                 "categorias de importação: biblioteca oficial ({}), com importar \"discord\"; \
                  biblioteca própria, como arquivo bibliotecas/{}.um ao lado do programa ou em ~/.um/bibliotecas; \
                  biblioteca da internet, com importar \"https://exemplo.com/{}.um\"; \
-                 extensão oficial, com importar + \"estilo\" ou importar + \"servidor\". \
+                 extensão oficial, com importar + \"estilo\", importar + \"servidor\" ou importar + \"unispeak\". \
                  Veja a lista com: um bibliotecas",
                 nomes_bibliotecas_oficiais(),
                 nome,
@@ -2383,8 +3732,9 @@ impl Interpretador {
         Err(Falha::Erro(
             ErroUm::novo(linha, format!("extensão \"{}\" não localizada", nome))
                 .com_dica(format!(
-                    "extensões oficiais: importar + \"estilo\" (páginas com HTML e CSS misturados) e \
-                     importar + \"servidor\" (localhost e servidores locais). \
+                    "extensões oficiais: importar + \"estilo\" (páginas com HTML e CSS misturados), \
+                     importar + \"servidor\" (localhost e servidores locais) e \
+                     importar + \"unispeak\" (outras línguas). \
                      Extensão própria: crie o arquivo extensoes/{}.um ao lado do programa ou em ~/.um/extensoes. \
                      Biblioteca comum importa sem o sinal de mais: importar \"discord\"",
                     nome
@@ -2424,6 +3774,7 @@ fn extensao_oficial(nome: &str) -> Option<&'static str> {
         "servidor" | "server" | "localhost" | "servidor_local" | "local_server" => {
             Some("servidor")
         }
+        "unispeak" => Some("unispeak"),
         _ => None,
     }
 }
@@ -2437,6 +3788,9 @@ fn extensao_da_magia(canonica: &str) -> Option<&'static str> {
         }
         "servidor_ligar" | "servidor_pagina" | "servidor_arquivos" | "servidor_buscar"
         | "localhost_buscar" => Some("servidor"),
+        "unispeak_linguas" | "unispeak_traduzir" | "unispeak_versao" => {
+            Some("unispeak")
+        }
         _ => None,
     }
 }
@@ -2653,8 +4007,8 @@ pub fn encontrar_extensao(nome: &str, pasta_base: &Path) -> Option<PathBuf> {
 /// Nome de magia criada pela pessoa sempre ganha do apelido.
 fn alias_utilidade(chave: &str) -> &str {
     match chave {
-        "show" | "print" | "say" | "decir" => "mostrar",
-        "ask" | "preguntar" => "perguntar",
+        "show" | "print" | "say" | "decir" | "mostra" | "muestra" | "diz" => "mostrar",
+        "ask" | "preguntar" | "pergunta" | "pregunta" => "perguntar",
         "type" => "tipo",
         "size" | "length" | "tamano" | "longitud" => "tamanho",
         "uppercase" | "mayusculo" | "mayuscula" | "mayusculas" => "maiusculo",
@@ -2731,6 +4085,14 @@ fn alias_utilidade(chave: &str) -> &str {
         "server_files" | "servidor_archivos" | "archivos_servidor" => "servidor_arquivos",
         "server_fetch" | "server_get" | "buscar_servidor" => "servidor_buscar",
         "localhost_fetch" | "localhost_get" | "buscar_localhost" => "localhost_buscar",
+        // extensao unispeak (importar + "unispeak")
+        "unispeak_languages" | "unispeak_lingue" | "unispeak_sprachen" => {
+            "unispeak_linguas"
+        }
+        "unispeak_translate" | "unispeak_traduire" | "unispeak_ubersetzen" => {
+            "unispeak_traduzir"
+        }
+        "unispeak_version" => "unispeak_versao",
         outra => outra,
     }
 }
@@ -2839,6 +4201,21 @@ impl Interpretador {
             "tipo" => {
                 falta(1)?;
                 Ok(Valor::Texto(args[0].tipo().to_string()))
+            }
+            // extensao unispeak: linguas do mapa, versao do mapa e
+            // traducao de um texto de programa para portugues canonico.
+            "unispeak_linguas" => Ok(Valor::Lista(Rc::new(RefCell::new(
+                unispeak_linguas_disponiveis()
+                    .into_iter()
+                    .map(Valor::Texto)
+                    .collect(),
+            )))),
+            "unispeak_versao" => Ok(Valor::Texto(unispeak_versao_mapa())),
+            "unispeak_traduzir" => {
+                falta(1)?;
+                Ok(Valor::Texto(traduzir_unispeak(&arg_texto(
+                    &args, 0, nome, linha,
+                )?)))
             }
             // texto
             "tamanho" => {
@@ -5049,7 +6426,8 @@ Utilização:
   um verificar prog.um    verifica a sintaxe, sem executar
   um novo nome            cria um programa inicial denominado nome.um
   um importar \"discord\"   instala e reconhece uma biblioteca oficial
-  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor)
+  um importar + \"estilo\"  confirma uma extensão oficial (estilo, servidor, unispeak)
+  um unispeak prog.um     imprime o programa traduzido para portugues, sem executar
   um bibliotecas          lista bibliotecas e extensões disponíveis
   um --ajuda              apresenta esta ajuda
   um --versao             apresenta a versão
@@ -5069,7 +6447,14 @@ A UM também reconhece inglês e espanhol; o português é o idioma principal:
 
 Importadores: biblioteca importa normal (importar \"discord\", forma antiga
 usar \"discord\"); extensão importa com mais (importar + \"estilo\" para
-páginas com HTML e CSS misturados, importar + \"servidor\" para localhost).
+páginas com HTML e CSS misturados, importar + \"servidor\" para localhost,
+importar + \"unispeak\" para o programa entender frances, alemao, italiano
+e holandes, traduzindo por contexto para portugues).
+
+Formas de conversa: oi, cria uma caixinha chamada \"brilho\" com o valor 7;
+mostra o brilho; muda o brilho para 42; se o brilho for maior que 10,
+mostra \"brilhou\"; repete 3 vezes: mostra \"oi\"; pergunta \"Qual eh o
+seu nome?\" e guarda em \"nome\".
 
 A documentação completa encontra-se no arquivo dicionary.md, que descreve
 cada palavra da linguagem de forma acessível.";
@@ -5108,6 +6493,15 @@ fn rodar_cli(args: &[String]) -> i32 {
             verificar_arquivo(&args[1])
         }
         "importar" | "import" => importar_cli(&args[1..]),
+        "unispeak" => {
+            if args.len() < 2 {
+                eprintln!(
+                    "Erro: informe o nome do programa. Exemplo: um unispeak programa.um"
+                );
+                return 1;
+            }
+            unispeak_cli(&args[1])
+        }
         "bibliotecas" | "libraries" | "extensoes" | "extensions" | "extensiones" => {
             bibliotecas_cli()
         }
@@ -5160,6 +6554,21 @@ fn rodar_arquivo(caminho: &str, argumentos: &[String]) -> i32 {
     }
 }
 
+/// um unispeak programa.um: imprime o programa traduzido para o
+/// portugues canonico da UM, sem executar nada.
+fn unispeak_cli(caminho: &str) -> i32 {
+    let fonte = match ler_programa(caminho) {
+        Ok(f) => f,
+        Err(c) => return c,
+    };
+    let traduzido = traduzir_unispeak(&fonte);
+    print!("{}", traduzido);
+    if !traduzido.ends_with('\n') {
+        println!();
+    }
+    0
+}
+
 fn verificar_arquivo(caminho: &str) -> i32 {
     let fonte = match ler_programa(caminho) {
         Ok(f) => f,
@@ -5192,7 +6601,8 @@ fn verificar_fonte(
     pasta_base: &Path,
     visitadas: &mut HashSet<PathBuf>,
 ) -> Result<(), String> {
-    let comandos = analisar(fonte).map_err(|e| e.texto())?;
+    let (fonte, _) = preparar_fonte_unispeak(fonte, false);
+    let comandos = analisar(&fonte).map_err(|e| e.texto())?;
     let mut importacoes = Vec::new();
     coletar_usar(&comandos, &mut importacoes);
     for (nome, extensao) in importacoes {
@@ -5202,7 +6612,7 @@ fn verificar_fonte(
             }
             let caminho = encontrar_extensao(&nome, pasta_base).ok_or_else(|| {
                 format!(
-                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\"",
+                    "Erro: extensao não localizada: \"{}\" (extensoes/{}.um). Extensões oficiais: importar + \"estilo\", importar + \"servidor\", importar + \"unispeak\"",
                     nome, nome
                 )
             })?;
@@ -5310,7 +6720,7 @@ fn importar_cli(args: &[String]) -> i32 {
             return 0;
         }
         eprintln!(
-            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\" e \"servidor\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
+            "Erro: extensao não localizada: \"{}\".\nOrientação: extensões oficiais sao \"estilo\", \"servidor\" e \"unispeak\" (um importar + \"estilo\"); extensão própria fica em extensoes/{}.um.",
             nome, nome
         );
         return 1;
@@ -5400,6 +6810,11 @@ fn bibliotecas_cli() -> i32 {
     println!("Extensões oficiais (importar + \"nome\"):");
     println!("  estilo — páginas gráficas com HTML e CSS misturados na UM");
     println!("  servidor — localhost e servidores locais (alias: localhost)");
+    println!(
+        "  unispeak — outras linguas ({}), mapa versao {}",
+        unispeak_linguas_disponiveis().join(", "),
+        unispeak_versao_mapa()
+    );
     if let Some(pasta_usuario) = pasta_usuario_um() {
         let pasta_libs = pasta_usuario.join("bibliotecas");
         let instaladas = listar_um(&pasta_libs);
@@ -5545,8 +6960,11 @@ fn conversa() -> i32 {
             acumulado.push('\n');
         }
         acumulado.push_str(&linha);
-        match analisar(&acumulado) {
+        let (fonte_preparada, unispeak_ativo) =
+            preparar_fonte_unispeak(&acumulado, interpretador.unispeak_ativo);
+        match analisar(&fonte_preparada) {
             Ok(comandos) => {
+                interpretador.unispeak_ativo = unispeak_ativo;
                 interpretador.ultima_expressao = None;
                 match interpretador.executar_bloco(&comandos) {
                     Ok(_) => {
@@ -6302,6 +7720,321 @@ mod testes {
             verificar_fonte(fonte, &pasta, &mut HashSet::new())
                 .unwrap_or_else(|e| panic!("verificacao falhou para {:?}: {}", fonte, e));
         }
+    }
+
+    #[test]
+    fn conversa_natural_do_andrew() {
+        // As frases exatas pedidas para a v0.5.0.
+        let saida = rodar_com_respostas(
+            "oi, cria uma caixinha chamada \"brilho\" com o valor 7\n\
+             mostra o brilho\n\
+             muda o brilho para 42\n\
+             se o brilho for maior que 10, mostra \"brilhou\"\n\
+             repete 3 vezes: mostra \"oi\"\n\
+             pergunta \"Qual é o seu nome?\" e guarda em \"nome\"\n\
+             mostra \"Oi, \" + nome",
+            &["Andrew"],
+        );
+        assert_eq!(
+            saida,
+            vec!["7", "brilhou", "oi", "oi", "oi", "Oi, Andrew"]
+        );
+    }
+
+    #[test]
+    fn conversa_natural_extras() {
+        let saida = rodar(
+            "por favor, cria uma fichinha chamada \"chaerin\"\n\
+             cria uma caixinha chamada \"fofura\" com o valor 5\n\
+             adiciona a \"fofura\" a \"chaerin\"\n\
+             muda a fofura para 1000\n\
+             mostra a fofura\n\
+             cria uma lista chamada \"frutas\" com \"maca\", \"banana\"\n\
+             adiciona \"uva\" na lista \"frutas\"\n\
+             para cada item da lista frutas: mostra o item\n\
+             tira \"uva\" da lista \"frutas\"\n\
+             mostra as frutas\n\
+             guarda 41 em \"resposta\"\n\
+             aumenta a resposta em 1\n\
+             diminui a resposta em 2\n\
+             mostra a resposta\n\
+             o brilho eh 7\n\
+             mostra o brilho\n\
+             se o brilho for menor que 10, mostra \"pouco\" senao mostra \"muito\"\n\
+             apaga a caixinha \"brilho\"\n\
+             obrigado\n\
+             tchau",
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "1000",
+                "maca",
+                "banana",
+                "uva",
+                "[\"maca\", \"banana\"]",
+                "40",
+                "7",
+                "pouco",
+                "De nada!",
+                "Tchau! Ate logo.",
+            ]
+        );
+        // pergunta sem guarda fica na caixinha "resposta".
+        let saida = rodar_com_respostas(
+            "pergunta \"Tudo bem?\"\nmostra a resposta",
+            &["sim"],
+        );
+        assert_eq!(saida, vec!["sim"]);
+        // para sozinho para a repeticao.
+        let saida = rodar(
+            "repete 5 vezes:\n  mostra \"oi\"\n  para\nfim\nmostra \"acabou\"",
+        );
+        assert_eq!(saida, vec!["oi", "acabou"]);
+    }
+
+    #[test]
+    fn conversa_natural_em_ingles_e_espanhol() {
+        let saida = rodar_com_respostas(
+            "hello, create a box called \"shine\" with value 7\n\
+             show the shine\n\
+             change the shine to 42\n\
+             if the shine is greater than 10, show \"shone\"\n\
+             repeat 2 times: show \"hi\"\n\
+             ask \"What is your name?\" and save in \"name\"\n\
+             show \"Hi, \" + name\n\
+             create a list called \"fruits\" with \"apple\", \"banana\"\n\
+             for each item in the list fruits: show the item\n\
+             delete the box \"shine\"\n\
+             thanks",
+            &["Andrew"],
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "7", "shone", "hi", "hi", "Hi, Andrew", "apple", "banana",
+                "De nada!",
+            ]
+        );
+        let saida = rodar_com_respostas(
+            "hola, crea una cajita llamada \"brillo\" con el valor 7\n\
+             muestra el brillo\n\
+             cambia el brillo a 42\n\
+             si el brillo es mayor que 10, muestra \"brillo mucho\"\n\
+             repite 2 veces: muestra \"hola\"\n\
+             pregunta \"¿Cómo te llamas?\" y guarda en \"nombre\"\n\
+             muestra \"Hola, \" + nombre\n\
+             crea una lista llamada \"frutas\" con \"manzana\", \"banana\"\n\
+             para cada item de la lista frutas: muestra el item\n\
+             borra la cajita \"brillo\"\n\
+             gracias",
+            &["Andrew"],
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "7",
+                "brillo mucho",
+                "hola",
+                "hola",
+                "Hola, Andrew",
+                "manzana",
+                "banana",
+                "De nada!",
+            ]
+        );
+    }
+
+    #[test]
+    fn conversa_erros_tem_linha_e_dica() {
+        let erro = erro_de("cria uma caixinha chamada");
+        assert!(erro.contains("linha 1"), "{}", erro);
+        assert!(erro.contains("Orientação:"), "{}", erro);
+        assert!(erro.contains("cria uma caixinha chamada"), "{}", erro);
+        let erro = erro_de("apaga a caixinha \"nada-aqui\"");
+        assert!(erro.contains("ainda não existe"), "{}", erro);
+        assert!(erro.contains("Orientação:"), "{}", erro);
+        let erro = erro_de("pergunta \"Oi?\" e mostra \"x\"");
+        assert!(erro.contains("guarda em"), "{}", erro);
+        // Caixinha chamada "oi", "mostra" ou "o" continua funcionando.
+        let saida = rodar(
+            "a \"oi\" eh igual a (3)\nmostra o oi\na \"o\" eh igual a (4)\nmostra o",
+        );
+        assert_eq!(saida, vec!["3", "4"]);
+    }
+
+    #[test]
+    fn unispeak_frances_da_1000() {
+        let saida = rodar(
+            "importer + \"unispeak\"\n\
+             bonjour, cree une boite appelee \"fofura\" avec la valeur 5\n\
+             cree une fiche appelee \"chaerin\"\n\
+             ajoute la \"fofura\" a la \"chaerin\"\n\
+             change la \"fofura\" pour \"1000\"\n\
+             -- afficher (fofura) - de (chaerin)\n\
+             si la fofura est plus grand que 10, montre \"ca brille\"\n\
+             repete 2 fois: montre \"salut\"",
+        );
+        assert_eq!(saida, vec!["1000", "ca brille", "salut", "salut"]);
+    }
+
+    #[test]
+    fn unispeak_alemao_da_1000() {
+        let saida = rodar(
+            "importieren + \"unispeak\"\n\
+             hallo, erstelle ein Kästchen genannt \"fofura\" mit dem Wert 5\n\
+             erstelle eine Karte genannt \"chaerin\"\n\
+             füge die \"fofura\" zu der \"chaerin\" hinzu\n\
+             ändere die \"fofura\" zu \"1000\"\n\
+             -- zeigen (fofura) - von (chaerin)\n\
+             wenn die fofura größer als 10 ist, zeige \"es leuchtet\"\n\
+             wiederhole 2 mal: zeige \"hallo\"",
+        );
+        assert_eq!(saida, vec!["1000", "es leuchtet", "hallo", "hallo"]);
+    }
+
+    #[test]
+    fn unispeak_italiano_e_holandes_dao_1000() {
+        let saida = rodar(
+            "importare + \"unispeak\"\n\
+             ciao, crea una scatola chiamata \"fofura\" con il valore 5\n\
+             crea una scheda chiamata \"chaerin\"\n\
+             aggiungi la \"fofura\" alla \"chaerin\"\n\
+             cambia la \"fofura\" a \"1000\"\n\
+             -- mostrare (fofura) - di (chaerin)",
+        );
+        assert_eq!(saida, vec!["1000"]);
+        let saida = rodar(
+            "importeer + \"unispeak\"\n\
+             hallo, maak een doosje genaamd \"fofura\" met de waarde 5\n\
+             maak een kaart genaamd \"chaerin\"\n\
+             voeg de \"fofura\" aan de \"chaerin\" toe\n\
+             verander de \"fofura\" naar \"1000\"\n\
+             -- tonen (fofura) - van (chaerin)\n\
+             als de fofura groter dan 10 is, toon \"het schijnt\"\n\
+             herhaal 2 keer: toon \"hallo\"",
+        );
+        assert_eq!(saida, vec!["1000", "het schijnt", "hallo", "hallo"]);
+    }
+
+    #[test]
+    fn unispeak_so_com_importar_e_nomes_intactos() {
+        // Sem importar, palavra estrangeira continua erro normal, com a
+        // orientacao de importar a UniSpeakEngine.
+        let erro = erro_de(
+            "cree une boite appelee \"brilho\" avec la valeur 7\nmontre le brilho",
+        );
+        assert!(erro.contains("linha 1"), "{}", erro);
+        assert!(erro.contains("unispeak"), "{}", erro);
+        // Nomes e textos entre aspas e comentarios nunca sao traduzidos.
+        let saida = rodar_com_respostas(
+            "importer + \"unispeak\"\n\
+             # montre le brilho\n\
+             cree une boite appelee \"montre\" avec la valeur 7\n\
+             montre le montre\n\
+             montre \"montre le brilho\"\n\
+             cree une liste appelee \"fruits\" avec \"pomme\", \"banane\"\n\
+             pour chaque fruit dans la liste fruits: montre le fruit\n\
+             demande \"Quel est ton nom ?\" et garde dans \"nom\"\n\
+             montre \"Bonjour, \" + nom\n\
+             si le montre est egal a 7 alors\n\
+             montre \"sept\"\n\
+             sinon\n\
+             montre \"autre\"\n\
+             fin",
+            &["Andrew"],
+        );
+        assert_eq!(
+            saida,
+            vec![
+                "7",
+                "montre le brilho",
+                "pomme",
+                "banane",
+                "Bonjour, Andrew",
+                "sept",
+            ]
+        );
+        // Magias da extensao so depois do import.
+        let erro = erro_de("mostrar (unispeak_versao())");
+        assert!(erro.contains("unispeak"), "{}", erro);
+        let saida = rodar(
+            "importar + \"unispeak\"\n\
+             mostrar (unispeak_versao())\n\
+             mostrar (tamanho(unispeak_linguas()))",
+        );
+        assert_eq!(saida, vec![unispeak_versao_mapa(), "4".to_string()]);
+    }
+
+    #[test]
+    fn unispeak_traducao_para_portugues_canonico() {
+        let traduzido = traduzir_unispeak(
+            "importer + \"unispeak\"\n\
+             cree une boite appelee \"fofura\" avec la valeur 5\n\
+             montre la fofura",
+        );
+        assert_eq!(
+            traduzido,
+            "importar + \"unispeak\"\n\
+             cria uma caixinha chamada \"fofura\" com o valor 5\n\
+             mostra a fofura"
+        );
+        let traduzido = traduzir_unispeak(
+            "importieren + \"unispeak\"\n\
+             erstelle ein Kästchen genannt \"fofura\" mit dem Wert 5\n\
+             zeige die fofura",
+        );
+        assert!(traduzido.contains("importar + \"unispeak\""), "{}", traduzido);
+        assert!(
+            traduzido.contains("cria um caixinha chamada \"fofura\" com o valor 5"),
+            "{}",
+            traduzido
+        );
+        assert!(traduzido.contains("mostra a fofura"), "{}", traduzido);
+        // O mapa embutido e o unispeak.json da raiz, com as quatro linguas.
+        let mapa = carregar_unispeak();
+        assert_eq!(mapa.linguas.len(), 4);
+        assert!(!mapa.versao.is_empty());
+        for lingua in &mapa.linguas {
+            assert!(!lingua.palavras.is_empty(), "{}", lingua.chave);
+            assert!(!lingua.frases.is_empty(), "{}", lingua.chave);
+        }
+        // Verificacao reconhece programa em frances sem executar.
+        let pasta = pasta_temporaria("verificar-unispeak");
+        verificar_fonte(
+            "importer + \"unispeak\"\ncree une boite appelee \"x\" avec la valeur 1",
+            &pasta,
+            &mut HashSet::new(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn manifesto_univerdroid_e_catalogo_validos() {
+        // Os arquivos que o Univerdroid baixa do repositorio precisam ser
+        // JSON valido, com a versao desta release e URLs raw oficiais.
+        for (arquivo, conteudo) in [
+            ("univerdroid.json", include_str!("../univerdroid.json")),
+            ("catalogo.json", include_str!("../catalogo.json")),
+            ("unispeak.json", UNISPEAK_JSON),
+        ] {
+            json_para_valor(conteudo)
+                .unwrap_or_else(|e| panic!("{} invalido: {}", arquivo, e));
+        }
+        let manifesto = json_para_valor(include_str!("../univerdroid.json")).unwrap();
+        let campos = campos_do_mapa(&manifesto);
+        assert_eq!(texto_do_campo(&campos, "versao_um"), VERSAO);
+        assert_eq!(texto_do_campo(&campos, "nucleo_minimo"), VERSAO);
+        assert!(texto_do_campo(&campos, "url_apk").ends_with("/Univerdroid.apk"));
+        let unispeak = campos
+            .iter()
+            .find(|(k, _)| k == "unispeak")
+            .map(|(_, v)| campos_do_mapa(v))
+            .unwrap_or_default();
+        assert_eq!(
+            texto_do_campo(&unispeak, "versao"),
+            unispeak_versao_mapa()
+        );
     }
 
 }

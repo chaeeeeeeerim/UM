@@ -1,0 +1,55 @@
+-- Biblioteca de banco de dados da University M+ (UM)
+--
+-- Banco de dados simples persistido em arquivo JSON no aparelho.
+-- Permite armazenar, por exemplo, pontuações, configurações e listas,
+-- com preservação dos dados após o encerramento do programa.
+--
+-- Utilização:
+--   importar "banco"
+--   banco_guardar("meu-banco.json", "pontos", 1000)
+--   o resultado de banco_pegar("meu-banco.json", "pontos") é 1000
+--
+-- Também é possível carregar todos os dados, alterá-los e salvá-los:
+--   a "dados" eh igual a (banco_carregar("meu-banco.json"))
+--   colocar_no_mapa(dados, "nome", "Andrew")
+--   banco_salvar("meu-banco.json", dados)
+
+-- Carrega todo o banco. Se o arquivo não existir, retorna um mapa vazio.
+magia banco_carregar("arquivo")
+  se (nao arquivo_existe(arquivo)) então
+    devolver ({})
+  fim
+  a "conteudo" eh igual a (ler_arquivo(arquivo))
+  se (aparar(conteudo) eh igual a ("")) então
+    devolver ({})
+  fim
+  devolver (virar_mapa(conteudo))
+fim
+
+-- Salva todo o banco no arquivo.
+magia banco_salvar("arquivo", "dados")
+  escrever_arquivo(arquivo, virar_json(dados))
+  devolver (sim)
+fim
+
+-- Armazena um valor no banco, associado a uma chave.
+magia banco_guardar("arquivo", "chave", "valor")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  colocar_no_mapa(dados, chave, valor)
+  banco_salvar(arquivo, dados)
+  devolver (valor)
+fim
+
+-- Obtém um valor do banco pela chave. Se a chave não existir, retorna nada.
+magia banco_pegar("arquivo", "chave")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  devolver (dados[chave])
+fim
+
+-- Exclui um valor do banco pela chave.
+magia banco_apagar("arquivo", "chave")
+  a "dados" eh igual a (banco_carregar(arquivo))
+  tirar_do_mapa(dados, chave)
+  banco_salvar(arquivo, dados)
+  devolver (sim)
+fim

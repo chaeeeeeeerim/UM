@@ -1,0 +1,15 @@
+-- Banco de dados em arquivo JSON, com a biblioteca banco.
+-- Execute o programa duas vezes consecutivas e observe o incremento da contagem.
+
+importar "banco"
+
+a "arquivo" eh igual a ("exemplo-banco.json")
+a "visitas" eh igual a (banco_pegar(arquivo, "visitas"))
+se (visitas eh igual a nada) então
+  mudar "visitas" para (0)
+fim
+mudar "visitas" para (visitas + 1)
+banco_guardar(arquivo, "visitas", visitas)
+banco_guardar(arquivo, "ultima_visita", agora())
+mostrar ("Esse programa ja rodou " + texto(visitas) + " vez(es).")
+mostrar (banco_carregar(arquivo))

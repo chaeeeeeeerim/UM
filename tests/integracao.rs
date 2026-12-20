@@ -417,3 +417,72 @@ fn servidor_buscar_e_localhost_buscar() {
     );
     assert!(filho.wait().unwrap().success());
 }
+
+#[test]
+fn exemplo_conversa_natural_responde() {
+    let (saida, _, ok) =
+        rodar_com_entrada(&["rodar", "exemplos/conversa-natural.um"], "Andrew\n");
+    assert!(ok, "{}", saida);
+    assert!(saida.contains("7\nbrilhou\noi\noi\noi"), "{}", saida);
+    assert!(saida.contains("Oi, Andrew"), "{}", saida);
+    assert!(saida.contains("43"), "{}", saida);
+}
+
+#[test]
+fn exemplos_unispeak_frances_e_alemao_dao_1000() {
+    for exemplo in [
+        "exemplos/unispeak-frances.um",
+        "exemplos/unispeak-alemao.um",
+    ] {
+        let (saida, erro, ok) = rodar_com_entrada(&["rodar", exemplo], "");
+        assert!(ok, "{}: {}", exemplo, erro);
+        assert_eq!(saida.lines().next(), Some("1000"), "{}", saida);
+        let (saida, _, ok) = rodar_com_entrada(&["verificar", exemplo], "");
+        assert!(ok);
+        assert!(saida.contains("Verificação concluída:"), "{}", saida);
+    }
+}
+
+#[test]
+fn cli_unispeak_traduz_sem_executar() {
+    let (saida, erro, ok) =
+        rodar_com_entrada(&["unispeak", "exemplos/unispeak-frances.um"], "");
+    assert!(ok, "{}", erro);
+    assert!(saida.contains("importar + \"unispeak\""), "{}", saida);
+    assert!(
+        saida.contains("cria uma caixinha chamada \"fofura\" com o valor 5"),
+        "{}",
+        saida
+    );
+    assert!(saida.contains("mostrar (fofura) - de (chaerin)"), "{}", saida);
+    // Traduzir nao executa: a saida 1000 do programa nao aparece sozinha.
+    assert!(!saida.lines().any(|linha| linha == "1000"), "{}", saida);
+    let (saida, _, ok) =
+        rodar_com_entrada(&["unispeak", "exemplos/unispeak-alemao.um"], "");
+    assert!(ok);
+    assert!(saida.contains("cria um caixinha chamada \"fofura\""), "{}", saida);
+}
+
+#[test]
+fn manifesto_univerdroid_e_catalogo_presentes() {
+    let manifesto = std::fs::read_to_string("univerdroid.json").unwrap();
+    assert!(manifesto.contains("\"versao_um\": \"0.5.0\""), "{}", manifesto);
+    assert!(manifesto.contains("\"nucleo_minimo\": \"0.5.0\""));
+    assert!(manifesto.contains(
+        "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk"
+    ));
+    assert!(manifesto.contains(
+        "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md"
+    ));
+    assert!(manifesto.contains("\"unispeak\""));
+    assert!(manifesto.contains("frases_conversa"));
+    let catalogo = std::fs::read_to_string("catalogo.json").unwrap();
+    for nome in ["discord", "telegram", "banco"] {
+        assert!(catalogo.contains(nome), "{}", catalogo);
+        assert!(manifesto.contains(nome), "{}", manifesto);
+    }
+    let mapa = std::fs::read_to_string("unispeak.json").unwrap();
+    for lingua in ["frances", "alemao", "italiano", "holandes"] {
+        assert!(mapa.contains(lingua), "{}", lingua);
+    }
+}

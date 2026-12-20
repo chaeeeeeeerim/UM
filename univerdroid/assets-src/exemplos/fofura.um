@@ -1,0 +1,10 @@
+-- Primeiro programa da University M+ (UM), escrito por Andrew.
+-- A caixinha fofura inicia com o valor 5, é vinculada à fichinha chaerin
+-- e passa ao valor 1000. Como adicionar vincula a caixinha, sem criar
+-- cópia, a fichinha reflete o novo valor. A saída é 1000.
+
+a "fofura" eh igual a (5)
+a "chaerin" existe
+adicionar a "fofura" a "chaerin"
+mudar "fofura" a "1000"
+-- mostrar (fofura) - de (chaerin)

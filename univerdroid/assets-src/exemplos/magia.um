@@ -1,0 +1,17 @@
+-- Magias são funções definidas uma única vez e reutilizáveis.
+-- Uma magia pode chamar a si mesma; esse recurso denomina-se recursão.
+
+magia fatorial("numero")
+  se (numero menor ou igual a 1) então
+    devolver (1)
+  fim
+  devolver (numero * fatorial(numero - 1))
+fim
+
+magia elogiar("nome")
+  devolver ("Voce eh incrivel, " + nome + "! ")
+fim
+
+mostrar (fatorial(5))
+mostrar (elogiar("Andrew"))
+mostrar (transformar([1, 2, 3], "fatorial"))

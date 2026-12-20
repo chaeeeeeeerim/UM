@@ -1,0 +1,18 @@
+# Conversa natural: a UM entende frases como a pessoa falaria.
+# Execução: um rodar exemplos/conversa-natural.um
+
+oi, cria uma caixinha chamada "brilho" com o valor 7
+mostra o brilho
+muda o brilho para 42
+se o brilho for maior que 10, mostra "brilhou"
+repete 3 vezes: mostra "oi"
+pergunta "Qual é o seu nome?" e guarda em "nome"
+mostra "Oi, " + nome
+
+cria uma fichinha chamada "chaerin"
+cria uma lista chamada "frutas" com "maçã", "banana"
+adiciona "uva" na lista "frutas"
+para cada item da lista frutas: mostra o item
+aumenta o brilho em 1
+mostra o brilho
+obrigado

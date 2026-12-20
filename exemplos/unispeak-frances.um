@@ -1,0 +1,13 @@
+# UniSpeakEngine: com a extensão importada, o programa pode ser escrito
+# em francês. A UM traduz por contexto para o português canônico.
+# Execução: um rodar exemplos/unispeak-frances.um
+# Tradução: um unispeak exemplos/unispeak-frances.um
+
+importer + "unispeak"
+bonjour, cree une boite appelee "fofura" avec la valeur 5
+cree une fiche appelee "chaerin"
+ajoute la "fofura" a la "chaerin"
+change la "fofura" pour "1000"
+-- afficher (fofura) - de (chaerin)
+si la fofura est plus grand que 10, montre "ca brille"
+repete 2 fois: montre "salut"

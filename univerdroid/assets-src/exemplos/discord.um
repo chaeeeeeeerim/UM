@@ -1,0 +1,21 @@
+-- Envio de mensagem ao Discord com a UM.
+--
+-- Antes da execução:
+--   1. Crie um bot em https://discord.com/developers/applications
+--   2. Defina o token na variável de ambiente, nunca no programa:
+--        export DISCORD_TOKEN="seu-token-aqui"
+--   3. Substitua o número abaixo pelo identificador do canal.
+--
+-- Para verificar a sintaxe sem enviar mensagens:
+--   um verificar exemplos/discord.um
+
+importar "discord"
+
+a "canal" eh igual a ("123456789012345678")
+discord_enviar(canal, "Oi! Essa mensagem foi mandada por um programa em University M+ (UM)")
+mostrar ("Mensagem mandada!")
+
+a "ultimas" eh igual a (discord_ler(canal, 3))
+para cada "mensagem" em "ultimas"
+  mostrar ((content) - de (mensagem))
+fim

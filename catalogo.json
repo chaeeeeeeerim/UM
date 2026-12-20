@@ -1,0 +1,31 @@
+{
+  "_formato": "Catálogo de bibliotecas instaláveis da University M+ (UM). Cada entrada de bibliotecas tem nome (o nome utilizado em importar \"nome\"), autor, descricao, url (endereço raw do arquivo .um, baixado exatamente desse endereço) e sha256 opcional para conferir a integridade do arquivo baixado. Bibliotecas oficiais são as mantidas no repositório chaeeeeeeerim/UM. Para uma biblioteca de terceiros constar no catálogo, basta acrescentar uma entrada neste formato, com URL pública do arquivo .um; nenhuma entrada fictícia deve ser incluída. Tokens e senhas nunca constam no catálogo nem nas bibliotecas: credenciais vêm somente de variáveis de ambiente.",
+  "versao": "1.0.0",
+  "atualizado_em": "2026-12-20",
+  "bibliotecas": [
+    {
+      "nome": "discord",
+      "autor": "University M+ (oficial)",
+      "descricao": "Envia, lê e apaga mensagens do Discord pela API REST. O token do bot vem somente da variável de ambiente DISCORD_TOKEN.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/discord.um",
+      "sha256": "fb091d9ce8f02154cccc6dfe3dc7186bb96ad17b7f712087b85109f3c7531a44",
+      "oficial": true
+    },
+    {
+      "nome": "telegram",
+      "autor": "University M+ (oficial)",
+      "descricao": "Envia e lê mensagens do Telegram pela API de bots. O token vem somente de variável de ambiente.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/telegram.um",
+      "sha256": "5ab315f698bc6dabd869968ccae69baeeeb36e844cf74e95017654758e0dacd9",
+      "oficial": true
+    },
+    {
+      "nome": "banco",
+      "autor": "University M+ (oficial)",
+      "descricao": "Banco de dados simples persistido em arquivo JSON no aparelho, para pontuações, configurações e listas.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/banco.um",
+      "sha256": "98f4bf6a71047d581f643aabd42428b0eb40f3026fcd2b270ab8dd73a286c98a",
+      "oficial": true
+    }
+  ]
+}

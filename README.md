@@ -8,7 +8,9 @@ A University M+ (UM) é uma linguagem de programação simples, poderosa e
 universal, com sintaxe conversacional. O português é a língua principal;
 inglês e espanhol são reconhecidos como formas alternativas das mesmas
 palavras-chave, e os três idiomas podem ser combinados em um mesmo
-programa.
+programa. A partir da versão 0.5.0, a UM também entende frases de
+conversa natural e, com a extensão UniSpeakEngine, programas em
+francês, alemão, italiano e holandês.
 
 A linguagem foi criada para ensinar programação a pessoas sem experiência
 prévia e, ao mesmo tempo, permitir o desenvolvimento de programas reais:
@@ -42,6 +44,48 @@ erros são apresentados em português. A relação completa das palavras-chave
 nos três idiomas encontra-se na seção 15 do [dicionary.md](dicionary.md).
 Um exemplo executável está disponível em `exemplos/multilingue.um`.
 
+### Conversa natural e UniSpeakEngine (v0.5.0)
+
+Além das formas clássicas, a UM entende frases como a pessoa falaria,
+nos três idiomas principais:
+
+```um
+oi, cria uma caixinha chamada "brilho" com o valor 7
+mostra o brilho
+muda o brilho para 42
+se o brilho for maior que 10, mostra "brilhou"
+repete 3 vezes: mostra "oi"
+pergunta "Qual é o seu nome?" e guarda em "nome"
+mostra "Oi, " + nome
+```
+
+Exemplo executável: `um rodar exemplos/conversa-natural.um`. A relação
+completa das frases está na seção 17 do [dicionary.md](dicionary.md).
+
+Com a extensão UniSpeakEngine importada na primeira linha, o programa
+pode ser escrito em francês, alemão, italiano ou holandês; a UM traduz
+as palavras-chave por contexto para o português canônico, sem traduzir
+nomes e textos entre aspas:
+
+```um
+importer + "unispeak"
+bonjour, cree une boite appelee "fofura" avec la valeur 5
+cree une fiche appelee "chaerin"
+ajoute la "fofura" a la "chaerin"
+change la "fofura" pour "1000"
+-- afficher (fofura) - de (chaerin)
+```
+
+O programa acima, em francês, produz a saída `1000`, como o programa de
+referência. Exemplos executáveis: `exemplos/unispeak-frances.um` e
+`exemplos/unispeak-alemao.um`. O comando `um unispeak programa.um`
+imprime o programa traduzido para o português canônico, sem executar.
+O mapa de palavras e frases de cada língua está em
+[`unispeak.json`](unispeak.json), na raiz do repositório; língua nova
+significa acrescentar uma entrada nesse arquivo. Sem importar a
+extensão, palavra estrangeira continua sendo erro normal. Detalhes na
+seção 18 do [dicionary.md](dicionary.md).
+
 > Nota histórica: a linguagem foi anteriormente denominada Universal
 > Magical. O nome atual é University M+; a sigla UM, o comando `um` e a
 > extensão `.um` foram mantidos.
@@ -62,7 +106,7 @@ um rodar exemplos/fofura.um
 A saída esperada é `1000`.
 
 A instalação não requer o Rust. O instalador obtém o executável pronto
-(menos de 1 MB), verifica sua assinatura SHA-256 e o instala. A compilação
+(cerca de 1 MB), verifica sua assinatura SHA-256 e o instala. A compilação
 a partir do código-fonte é opcional e pode ser solicitada com
 `bash install.sh --compilar`; nesse caso, é necessário instalar o Rust
 previamente (`pkg install rust`), o que requer aproximadamente 132 MB de
@@ -76,6 +120,8 @@ um rodar programa.um    # executa um programa
 um novo meu-jogo        # cria um programa inicial denominado meu-jogo.um
 um importar "discord"   # instala e reconhece uma biblioteca oficial
 um importar + "estilo"  # confirma uma extensão oficial
+um importar + "unispeak" # confirma a UniSpeakEngine (outras línguas)
+um unispeak programa.um # imprime o programa traduzido, sem executar
 um bibliotecas          # lista bibliotecas e extensões disponíveis
 um --ajuda              # apresenta a ajuda
 ```
@@ -90,7 +136,7 @@ um rodar exemplos/fofura.um
 ```
 
 O instalador obtém o executável pronto para a arquitetura detectada
-(x86_64 ou aarch64, menos de 1 MB, com verificação de assinatura SHA-256),
+(x86_64 ou aarch64, cerca de 1 MB, com verificação de assinatura SHA-256),
 instala o comando `um` em `~/.local/bin`, as bibliotecas em
 `~/.local/share/um/bibliotecas` e a pasta de extensões em
 `~/.local/share/um/extensoes`. O Rust não é necessário. Para compilar a
@@ -133,6 +179,7 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 | --- | --- |
 | `fofura.um` | Primeiro programa da linguagem; produz a saída 1000 |
 | `conversa.um` | Solicita o nome da pessoa usuária e interage com ela |
+| `conversa-natural.um` | Frases de conversa natural da v0.5.0: cria, mostra, muda, se em uma linha, repete, pergunta e guarda |
 | `listas.um` | Operações com listas, contagem e ordenação |
 | `magia.um` | Funções (magias) e recursão; fatorial de 5 resulta em 120 |
 | `fichinha.um` | Fichinhas com caixinhas vinculadas |
@@ -142,6 +189,8 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
 | `multilingue.um` | O mesmo programa em português, inglês e espanhol |
 | `pagina-estilo.um` | Página gráfica com a extensão estilo; gera um único HTML com CSS embutido |
 | `servidor-local.um` | Página da extensão estilo servida no localhost pela extensão servidor |
+| `unispeak-frances.um` | Programa em francês com a UniSpeakEngine; a fofura traduzida responde 1000 |
+| `unispeak-alemao.um` | Programa em alemão com a UniSpeakEngine; a fofura traduzida responde 1000 |
 
 ## Funcionalidades disponíveis
 
@@ -151,6 +200,19 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
   como `maior que`, `eh igual a`, `e`, `ou` e `nao`.
 - Inglês e espanhol como formas alternativas de todas as palavras-chave,
   mantendo o português como idioma principal.
+- Conversa natural (v0.5.0): `cria uma caixinha chamada "brilho" com o
+  valor 7`, `mostra o brilho`, `muda o brilho para 42`, `se o brilho for
+  maior que 10, mostra "brilhou"`, `repete 3 vezes: mostra "oi"`,
+  `pergunta "Qual é o seu nome?" e guarda em "nome"`, além de fichinha,
+  lista, `para cada item da lista`, `guarda`, `aumenta`, `diminui`,
+  `tira da lista`, `apaga`, saudações e gentilezas, nos três idiomas
+  principais, sem alterar as formas clássicas.
+- UniSpeakEngine (v0.5.0): com `importar + "unispeak"` (ou
+  `importer`/`importieren`/`importare`/`importeer + "unispeak"`), o
+  programa entende francês, alemão, italiano e holandês, incluindo as
+  formas de conversa, traduzindo por contexto a partir do mapa
+  versionado `unispeak.json`; `um unispeak programa.um` imprime a
+  tradução para o português canônico, sem executar.
 - Estruturas de decisão (`se`, `senão se`, `senão`), repetição
   (`enquanto`, `repetir`, `para cada`), funções denominadas magias, com
   parâmetros, `devolver` e recursão.
@@ -169,15 +231,16 @@ Exemplos disponíveis no diretório [`exemplos/`](exemplos/):
   (HTML e CSS misturados na UM: imagens, cores e páginas gráficas em um
   único programa `.um`, gerando um único `.html` com CSS embutido) e
   `servidor` (servidor HTTP local em localhost, rotas, página do estilo,
-  arquivos estáticos e cliente `servidor_buscar`), além de extensões
-  próprias em `extensoes/<nome>.um`.
+  arquivos estáticos e cliente `servidor_buscar`) e `unispeak`
+  (UniSpeakEngine: outras línguas traduzidas por contexto), além de
+  extensões próprias em `extensoes/<nome>.um`.
 - Terminal interativo com memória, verificação sintática com
   `um verificar` e mensagens de erro em português, com indicação de linha
   e orientação de correção.
 - Núcleo implementado em Rust, sem dependências externas, com executáveis
   prontos para Termux/aarch64 e Linux/x86_64.
 
-### Importadores, estilo e servidor local
+### Importadores, estilo, servidor local e UniSpeakEngine
 
 Biblioteca importa normal e extensão importa com o sinal de mais:
 
@@ -185,6 +248,7 @@ Biblioteca importa normal e extensão importa com o sinal de mais:
 importar "discord"
 importar + "estilo"
 importar + "servidor"
+importar + "unispeak"
 ```
 
 Com a extensão `estilo`, um único programa monta a página gráfica e gera
@@ -192,8 +256,37 @@ um único HTML com o CSS embutido, sem arquivos `.css` e `.html` separados
 (`um rodar exemplos/pagina-estilo.um`). Com a extensão `servidor`, o
 programa liga um servidor HTTP local em `http://localhost:8080/`, somente
 no próprio aparelho por padrão, até Ctrl+C ou até o número de visitas
-informado (`um rodar exemplos/servidor-local.um`). A lista completa de
-bibliotecas e extensões é apresentada por `um bibliotecas`.
+informado (`um rodar exemplos/servidor-local.um`). Com a extensão
+`unispeak`, o programa pode ser escrito em francês, alemão, italiano ou
+holandês (`um rodar exemplos/unispeak-frances.um`), e
+`um unispeak programa.um` mostra a tradução para o português canônico.
+A lista completa de bibliotecas e extensões é apresentada por
+`um bibliotecas`.
+
+### Univerdroid: o aplicativo baixa as novidades do repositório
+
+O Univerdroid é o aplicativo Android da UM. Para se manter atualizado e
+se adaptar às novidades, o aplicativo baixa deste repositório:
+
+- [`univerdroid.json`](univerdroid.json): o manifesto, com a versão
+  atual da UM, a versão mínima do aplicativo, o núcleo mínimo exigido
+  (versão mínima do interpretador que o aplicativo precisa embutir ou
+  baixar), os endereços da release e do `Univerdroid.apk`, o manual
+  (`dicionary.md`), as bibliotecas oficiais com suas assinaturas
+  SHA-256, as extensões oficiais, os exemplos, o mapa da UniSpeakEngine,
+  o catálogo, a descrição do conversor para Python e as frases de
+  conversa que o aplicativo pode aprender;
+- [`catalogo.json`](catalogo.json): o catálogo de bibliotecas
+  instaláveis de repositórios, oficiais e de terceiros, cada uma com
+  nome, autor, descrição, endereço raw do arquivo `.um` e assinatura
+  SHA-256 opcional;
+- [`unispeak.json`](unispeak.json): o mapa da UniSpeakEngine, por
+  língua, da palavra estrangeira para a palavra canônica em português.
+
+Os endereços raw seguem o formato
+`https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/<caminho>`, e
+as assinaturas SHA-256 do manifesto e do catálogo permitem conferir a
+integridade de cada arquivo baixado antes de utilizá-lo.
 
 ### Internet e Discord
 

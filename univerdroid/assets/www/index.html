@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Univerdroid</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topo">
+  <div id="titulo-app">Univerdroid</div>
+  <div id="versao-app"></div>
+</header>
+
+<main>
+  <!-- EDITOR -->
+  <section id="tela-editor" class="tela ativa">
+    <div class="barra">
+      <input id="nome-arquivo" value="programa.um" aria-label="Nome do arquivo">
+      <button id="btn-novo" class="botao-claro">Novo</button>
+      <button id="btn-abrir" class="botao-claro">Abrir</button>
+      <button id="btn-salvar" class="botao-claro">Salvar</button>
+      <button id="btn-rodar" class="botao-principal">Rodar</button>
+    </div>
+    <div id="editor-caixa">
+      <pre id="numeros-linha">1</pre>
+      <div id="editor-area">
+        <pre id="destaque" aria-hidden="true"></pre>
+        <textarea id="codigo" spellcheck="false" autocapitalize="off" autocomplete="off"
+          aria-label="Código UM"></textarea>
+      </div>
+    </div>
+    <div class="barra barra-baixo">
+      <button id="btn-exemplos" class="botao-claro">Exemplos</button>
+      <button id="btn-salvar-sistema" class="botao-claro">Salvar em outra pasta</button>
+      <span id="editor-status" class="status"></span>
+    </div>
+    <div id="lista-exemplos" class="lista escondida"></div>
+  </section>
+
+  <!-- TERMINAL -->
+  <section id="tela-terminal" class="tela">
+    <div class="barra">
+      <span class="rotulo">Terminal UM</span>
+      <span id="servidor-estado" class="status"></span>
+      <button id="btn-parar-servidor" class="botao-claro escondido">Parar servidor</button>
+      <button id="btn-limpar-terminal" class="botao-claro">Limpar</button>
+    </div>
+    <div id="saida-terminal" aria-live="polite"></div>
+    <div id="previa-pagina" class="escondida">
+      <div class="barra"><span class="rotulo">Prévia da página</span>
+      <button id="btn-fechar-previa" class="botao-claro">Fechar prévia</button></div>
+      <iframe id="iframe-previa" sandbox=""></iframe>
+    </div>
+    <form id="form-terminal">
+      <span id="prompt-terminal">&gt;</span>
+      <input id="entrada-terminal" autocomplete="off" autocapitalize="off" spellcheck="false"
+        placeholder="Escreva UM aqui: a &quot;brilho&quot; eh igual a (7)">
+      <button type="submit" class="botao-principal">Enviar</button>
+    </form>
+  </section>
+
+  <!-- ARQUIVOS -->
+  <section id="tela-arquivos" class="tela rolavel">
+    <h2>Arquivos .um</h2>
+    <p class="ajuda">Pasta do Univerdroid neste aparelho:<br><code id="caminho-pasta"></code></p>
+    <div class="barra">
+      <button id="btn-abrir-sistema" class="botao-claro">Abrir de outra pasta</button>
+      <button id="btn-atualizar-arquivos" class="botao-claro">Atualizar lista</button>
+    </div>
+    <div id="lista-arquivos" class="lista"></div>
+  </section>
+
+  <!-- BIBLIOTECAS -->
+  <section id="tela-bibliotecas" class="tela rolavel">
+    <h2>Bibliotecas</h2>
+    <p class="ajuda">Instaladas ficam na pasta do app e <code>importar "nome"</code> as encontra.</p>
+    <h3>Catálogo</h3>
+    <div id="lista-catalogo" class="lista"></div>
+    <h3>Instaladas</h3>
+    <div id="lista-instaladas" class="lista"></div>
+
+    <h3>Instalar de repositório</h3>
+    <label>Dono / repositório no GitHub
+      <input id="repo-dono" placeholder="chaeeeeeeerim/UM"></label>
+    <label>Caminho do arquivo .um (branch main)
+      <input id="repo-caminho" placeholder="bibliotecas/minha.um"></label>
+    <label>Ou URL direta de um .um
+      <input id="repo-url" placeholder="https://raw.githubusercontent.com/.../lib.um"></label>
+    <label>Nome da biblioteca
+      <input id="repo-nome" placeholder="minha"></label>
+    <button id="btn-instalar-repo" class="botao-principal largo">Instalar do repositório</button>
+
+    <h3>Criar biblioteca própria</h3>
+    <label>Nome
+      <input id="nova-bib-nome" placeholder="minhas-magias"></label>
+    <button id="btn-criar-bib" class="botao-claro largo">Criar e abrir no editor</button>
+
+    <h3>Importar biblioteca Python</h3>
+    <p class="ajuda">Converte Python para UM de verdade no subconjunto suportado
+      (funções, if/while/for, listas, dicionários, math). O que não der para
+      converter aparece no relatório, sem fingir.</p>
+    <label>Nome no PyPI
+      <input id="pypi-nome" placeholder="nome-do-pacote"></label>
+    <button id="btn-pypi" class="botao-claro largo">Baixar do PyPI e converter</button>
+    <label>URL de um arquivo .py
+      <input id="py-url" placeholder="https://.../biblioteca.py"></label>
+    <button id="btn-py-url" class="botao-claro largo">Baixar .py e converter</button>
+    <button id="btn-py-arquivo" class="botao-claro largo">Escolher arquivo .py do aparelho</button>
+    <label>Ou cole o código Python
+      <textarea id="py-codigo" rows="6" spellcheck="false" placeholder="def dobro(x):&#10;    return x * 2"></textarea></label>
+    <label>Nome da biblioteca UM
+      <input id="py-nome" placeholder="minha-python"></label>
+    <button id="btn-py-converter" class="botao-principal largo">Converter e instalar</button>
+    <div id="py-relatorio" class="relatorio"></div>
+
+    <h3>Tokens (nunca no código)</h3>
+    <p class="ajuda">Guardados só neste aparelho. As bibliotecas discord e
+      telegram leem daqui; sem token, elas dão erro claro.</p>
+    <label>Token do Discord
+      <input id="token-discord" type="password" autocomplete="off"></label>
+    <label>Token do Telegram
+      <input id="token-telegram" type="password" autocomplete="off"></label>
+    <button id="btn-salvar-tokens" class="botao-claro largo">Guardar tokens</button>
+    <p id="bib-status" class="status"></p>
+  </section>
+
+  <!-- MANUAL -->
+  <section id="tela-manual" class="tela">
+    <div class="barra">
+      <input id="busca-manual" placeholder="Buscar no manual" aria-label="Buscar no manual">
+      <span id="manual-versao" class="status"></span>
+    </div>
+    <div id="conteudo-manual" class="rolavel-interno"></div>
+  </section>
+
+  <!-- MAIS / ATUALIZACOES -->
+  <section id="tela-mais" class="tela rolavel">
+    <h2>Atualizações</h2>
+    <p class="ajuda">O Univerdroid baixa do GitHub da UM o manifesto, o manual,
+      o catálogo, as línguas do UniSpeak e as bibliotecas oficiais, e se adapta
+      sem reinstalar. Sintaxe nova da linguagem pede APK novo: quando isso
+      acontecer, o manifesto avisa e o botão de baixar aparece aqui.</p>
+    <div id="info-versoes" class="lista"></div>
+    <button id="btn-atualizar" class="botao-principal largo">Buscar atualizações agora</button>
+    <button id="btn-baixar-apk" class="botao-claro largo escondido">Baixar APK novo</button>
+    <p id="atualizacao-status" class="status"></p>
+    <h3>Sobre</h3>
+    <p class="ajuda" id="sobre-texto"></p>
+  </section>
+</main>
+
+<nav id="nav">
+  <button data-tela="editor" class="ativo">
+    <svg viewBox="0 0 24 24"><path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17v3zM14.5 6.5l3 3"/></svg>
+    <span>Editor</span></button>
+  <button data-tela="terminal">
+    <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg>
+    <span>Terminal</span></button>
+  <button data-tela="arquivos">
+    <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+    <span>Arquivos</span></button>
+  <button data-tela="bibliotecas">
+    <svg viewBox="0 0 24 24"><path d="M5 4a1 1 0 0 1 1-1h13v16H6a1 1 0 0 0-1 1zM5 19a1 1 0 0 1 1-1h13"/></svg>
+    <span>Bibliotecas</span></button>
+  <button data-tela="manual">
+    <svg viewBox="0 0 24 24"><path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg>
+    <span>Manual</span></button>
+  <button data-tela="mais">
+    <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
+    <span>Mais</span></button>
+</nav>
+
+<script src="um.js"></script>
+<script src="py2um.js"></script>
+<script src="bundled.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

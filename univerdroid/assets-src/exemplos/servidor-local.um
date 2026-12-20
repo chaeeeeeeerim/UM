@@ -1,0 +1,28 @@
+-- Servidor local (localhost) com as extensões estilo e servidor da UM.
+--
+-- A página é montada com a extensão estilo e servida pela extensão
+-- servidor, tudo no mesmo programa .um.
+--
+-- Execução: um rodar exemplos/servidor-local.um
+-- Em seguida, abra http://localhost:8080/ no navegador do mesmo aparelho.
+-- O servidor fica ligado até Ctrl+C. Para ele desligar sozinho depois de
+-- algumas visitas, informe o número: servidor_pagina(8080, pagina, 5).
+-- Por padrão, somente o próprio aparelho acessa (127.0.0.1/localhost).
+
+importar + "estilo"
+importar + "servidor"
+
+a "pagina" eh igual a (pagina_nova("Oi do localhost!"))
+pagina_cor(pagina, "fundo", "rosa_claro")
+pagina_cor(pagina, "texto", "#5b2140")
+
+a "titulo" eh igual a (elemento("titulo", "Oi do localhost!"))
+estilo(titulo, "cor", "rosa_choque")
+estilo(titulo, "alinhamento", "centro")
+pagina_adicionar(pagina, titulo)
+
+a "texto" eh igual a (elemento("texto", "Esta página foi montada e servida por um programa em University M+ (UM)."))
+estilo(texto, "alinhamento", "centro")
+pagina_adicionar(pagina, texto)
+
+servidor_pagina(8080, pagina)

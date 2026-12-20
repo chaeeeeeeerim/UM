@@ -1,0 +1,37 @@
+-- Página gráfica com a extensão estilo da University M+ (UM).
+--
+-- HTML e CSS misturados na UM: um único programa .um monta a página com
+-- imagens, cores e desenho, e gera um único arquivo .html com o CSS
+-- embutido. Não é necessário criar arquivos .css e .html separados.
+--
+-- Execução: um rodar exemplos/pagina-estilo.um
+-- Resultado: o arquivo minha-pagina.html é criado ao lado deste programa.
+-- Abra esse arquivo no navegador para ver a página.
+
+importar + "estilo"
+
+a "pagina" eh igual a (pagina_nova("Minha página"))
+pagina_cor(pagina, "fundo", "rosa_claro")
+pagina_cor(pagina, "texto", "#5b2140")
+
+a "titulo" eh igual a (elemento("titulo", "Oi!"))
+estilo(titulo, "cor", "rosa_choque")
+estilo(titulo, "tamanho", "42px")
+estilo(titulo, "alinhamento", "centro")
+pagina_adicionar(pagina, titulo)
+
+a "foto" eh igual a (imagem("foto.png", "descrição da foto"))
+estilo(foto, "largura", "240px")
+estilo(foto, "cantos", "24px")
+pagina_adicionar(pagina, foto)
+
+a "caixa" eh igual a (elemento("caixa"))
+estilo(caixa, "fundo", "branco")
+estilo(caixa, "preenchimento", "16px")
+estilo(caixa, "cantos", "16px")
+adicionar_elemento(caixa, elemento("texto", "Dentro da caixa"))
+adicionar_elemento(caixa, elemento("botao", "Clique aqui"))
+pagina_adicionar(pagina, caixa)
+
+pagina_salvar(pagina, "minha-pagina.html")
+mostrar ("Página salva em minha-pagina.html. Abra esse arquivo no navegador!")

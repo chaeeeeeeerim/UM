@@ -1,0 +1,11 @@
+-- Listas: sequências de valores indexadas a partir de 1.
+
+a "frutas" eh igual a (["maca", "banana", "uva"])
+adicionar ("morango") em "frutas"
+mostrar (frutas)
+mostrar ("A primeira fruta eh: " + frutas[1])
+mostrar ("Tem " + texto(tamanho(frutas)) + " frutas na lista")
+para cada "fruta" em "frutas"
+  mostrar ("- " + fruta)
+fim
+mostrar (ordenar(frutas))

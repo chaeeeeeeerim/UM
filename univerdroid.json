@@ -1,0 +1,214 @@
+{
+  "_formato": "Manifesto do Univerdroid, o aplicativo Android da University M+ (UM). O aplicativo baixa este arquivo do repositório oficial para saber qual é a versão atual da UM, onde estão o APK, o manual, as bibliotecas, as extensões, os exemplos, o mapa da UniSpeakEngine e o catálogo, e se adaptar às novidades. Todas as URLs raw apontam para a branch main do repositório chaeeeeeeerim/UM. Os campos sha256 permitem conferir a integridade de cada arquivo baixado antes de utilizá-lo.",
+  "versao_um": "0.5.0",
+  "versao_app_minima": "1.0.0",
+  "nucleo_minimo": "0.5.0",
+  "nucleo_minimo_explicacao": "Versão mínima do núcleo da UM (interpretador) que o aplicativo precisa embutir ou baixar para executar programas desta versão, incluindo as formas de conversa e a UniSpeakEngine. Se o núcleo do aplicativo for anterior a esta versão, o aplicativo deve atualizar o núcleo, ou o próprio aplicativo pelo url_apk, antes de oferecer os recursos novos.",
+  "url_release": "https://github.com/chaeeeeeeerim/UM/releases/tag/v0.5.0",
+  "url_apk": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk",
+  "manual": {
+    "nome": "dicionary.md",
+    "descricao": "Manual completo da linguagem, palavra por palavra, incluindo conversa natural e UniSpeakEngine.",
+    "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/dicionary.md",
+    "versao": "0.5.0",
+    "sha256": "19a05858c3da50fab7f0df11060d39ed9aefcff76e7288844bbdc9446192b1a1"
+  },
+  "bibliotecas_oficiais": [
+    {
+      "nome": "discord",
+      "descricao": "Envia, lê e apaga mensagens do Discord pela API REST. O token do bot vem somente da variável de ambiente DISCORD_TOKEN.",
+      "importacao": "importar \"discord\"",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/discord.um",
+      "sha256": "fb091d9ce8f02154cccc6dfe3dc7186bb96ad17b7f712087b85109f3c7531a44"
+    },
+    {
+      "nome": "telegram",
+      "descricao": "Envia e lê mensagens do Telegram pela API de bots. O token vem somente de variável de ambiente.",
+      "importacao": "importar \"telegram\"",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/telegram.um",
+      "sha256": "5ab315f698bc6dabd869968ccae69baeeeb36e844cf74e95017654758e0dacd9"
+    },
+    {
+      "nome": "banco",
+      "descricao": "Banco de dados simples persistido em arquivo JSON no aparelho, para pontuações, configurações e listas.",
+      "importacao": "importar \"banco\"",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/bibliotecas/banco.um",
+      "sha256": "98f4bf6a71047d581f643aabd42428b0eb40f3026fcd2b270ab8dd73a286c98a"
+    }
+  ],
+  "extensoes_oficiais": [
+    {
+      "nome": "estilo",
+      "descricao": "Páginas gráficas com HTML e CSS misturados na UM, gerando um único arquivo .html com o CSS embutido.",
+      "importacao": "importar + \"estilo\""
+    },
+    {
+      "nome": "servidor",
+      "descricao": "Servidor HTTP local em localhost (127.0.0.1 por padrão), rotas, arquivos estáticos e cliente servidor_buscar.",
+      "importacao": "importar + \"servidor\""
+    },
+    {
+      "nome": "unispeak",
+      "descricao": "UniSpeakEngine: o programa entende palavras-chave de francês, alemão, italiano e holandês, traduzindo por contexto para o português canônico. Mapa em unispeak.json.",
+      "importacao": "importar + \"unispeak\""
+    }
+  ],
+  "exemplos": [
+    {
+      "nome": "banco-de-dados",
+      "descricao": "Persistência de dados em arquivo JSON.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/banco-de-dados.um",
+      "sha256": "ceb82199715705454f0bfdd65e0957b902083074d771562dcb8d254c53f2abec"
+    },
+    {
+      "nome": "conversa-natural",
+      "descricao": "Formas de conversa da v0.5.0: cria, mostra, muda, se em uma linha, repete, pergunta e guarda.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/conversa-natural.um",
+      "sha256": "fca3617c1c2e846e012fa09f062d104dbfea09fb865e6e7862d22ac25c5da620"
+    },
+    {
+      "nome": "conversa",
+      "descricao": "Solicita o nome da pessoa usuária e interage com ela.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/conversa.um",
+      "sha256": "3f16ee8d6f2e4ac335ec79cdaa196091ae8e83a80488db15699902d9335b1db1"
+    },
+    {
+      "nome": "discord",
+      "descricao": "Envio de mensagem ao Discord; requer um bot próprio e token por variável de ambiente.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/discord.um",
+      "sha256": "f78539d5ea8ce9bf0f38ca2454a531f43e55285e06759b2d70df4e5fb58e6ab1"
+    },
+    {
+      "nome": "fichinha",
+      "descricao": "Fichinhas com caixinhas vinculadas.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/fichinha.um",
+      "sha256": "7560cf453efbe5516701611c08b69701592083e515f002872be1bcce9bfbf1ce"
+    },
+    {
+      "nome": "fofura",
+      "descricao": "Primeiro programa da linguagem; produz a saída 1000.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/fofura.um",
+      "sha256": "caec39ad91dd82e68e418c93df339a2802537bb79fe9ce244b7eccd895cc482b"
+    },
+    {
+      "nome": "jogo-do-numero",
+      "descricao": "Jogo de adivinhação de número.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/jogo-do-numero.um",
+      "sha256": "5d29d52ced4d2805ca388176d80eaf3b502ebcfd90d2423761860fee93f4807d"
+    },
+    {
+      "nome": "listas",
+      "descricao": "Operações com listas, contagem e ordenação.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/listas.um",
+      "sha256": "a1cfa00cba1ec03b5df81c1728379fac3097a2f606419452bc8b9cd92ad5e96c"
+    },
+    {
+      "nome": "magia",
+      "descricao": "Funções (magias) e recursão; fatorial de 5 resulta em 120.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/magia.um",
+      "sha256": "54a5cde5ed3508c01be4f8d60bbe8d12178eee0c1c7c3d83cb8b7c3d6d8fec69"
+    },
+    {
+      "nome": "multilingue",
+      "descricao": "O mesmo programa em português, inglês e espanhol; cada forma responde 1000.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/multilingue.um",
+      "sha256": "4f0ea99d21023a7db9fea17f34cc00ca5953c67a661706e077163aad36008e67"
+    },
+    {
+      "nome": "pagina-estilo",
+      "descricao": "Página gráfica com a extensão estilo; gera um único HTML com CSS embutido.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/pagina-estilo.um",
+      "sha256": "743f443dab2230b0a061d0605c71caab1d3318b86ca0154e0c83e272ace19659"
+    },
+    {
+      "nome": "servidor-local",
+      "descricao": "Página da extensão estilo servida no localhost pela extensão servidor.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/servidor-local.um",
+      "sha256": "263cc9c0d6fb4f6d824b113a1a4ac19b4a9efa3b543bed795af67ae67aa160cc"
+    },
+    {
+      "nome": "unispeak-alemao",
+      "descricao": "Programa em alemão com a UniSpeakEngine; a fofura traduzida responde 1000.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/unispeak-alemao.um",
+      "sha256": "81b0b68bd699a455ef3ab161ccebc0466bca3380b547a6152f69d89b38e13b08"
+    },
+    {
+      "nome": "unispeak-frances",
+      "descricao": "Programa em francês com a UniSpeakEngine; a fofura traduzida responde 1000.",
+      "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/exemplos/unispeak-frances.um",
+      "sha256": "71dbac85bd62074952f8c836a02dd9de232118dfe150f0b75612907a60d8eee0"
+    }
+  ],
+  "unispeak": {
+    "descricao": "Mapa da UniSpeakEngine: por língua, palavra estrangeira para a palavra canônica em português, com frases reconhecidas antes das palavras isoladas. Língua nova significa acrescentar uma entrada neste arquivo.",
+    "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/unispeak.json",
+    "versao": "1.0.0",
+    "sha256": "9cc7973c2d86cdeab55dd7ea0051158107b83d8f2830e3cadea834621b684c46",
+    "linguas": [
+      {
+        "chave": "frances",
+        "codigo": "fr",
+        "nome": "Francês",
+        "importacao": "importer + \"unispeak\""
+      },
+      {
+        "chave": "alemao",
+        "codigo": "de",
+        "nome": "Alemão",
+        "importacao": "importieren + \"unispeak\""
+      },
+      {
+        "chave": "italiano",
+        "codigo": "it",
+        "nome": "Italiano",
+        "importacao": "importare + \"unispeak\""
+      },
+      {
+        "chave": "holandes",
+        "codigo": "nl",
+        "nome": "Holandês",
+        "importacao": "importeer + \"unispeak\""
+      }
+    ]
+  },
+  "catalogo": {
+    "descricao": "Catálogo de bibliotecas instaláveis de repositórios, oficiais e de terceiros.",
+    "url": "https://raw.githubusercontent.com/chaeeeeeeerim/UM/main/catalogo.json"
+  },
+  "conversor_python": {
+    "descricao": "Conversor de programas UM para Python, distribuído com o aplicativo na pasta univerdroid/ do repositório. Converte o programa .um para um arquivo .py equivalente, para estudo e execução fora da UM.",
+    "pasta": "univerdroid/"
+  },
+  "frases_conversa": [
+    "oi, cria uma caixinha chamada \"brilho\" com o valor 7",
+    "mostra o brilho",
+    "muda o brilho para 42",
+    "se o brilho for maior que 10, mostra \"brilhou\"",
+    "repete 3 vezes: mostra \"oi\"",
+    "pergunta \"Qual é o seu nome?\" e guarda em \"nome\"",
+    "mostra \"Oi, \" + nome",
+    "cria uma fichinha chamada \"chaerin\"",
+    "cria uma lista chamada \"frutas\" com \"maçã\", \"banana\"",
+    "adiciona \"uva\" na lista \"frutas\"",
+    "para cada item da lista frutas: mostra o item",
+    "tira \"uva\" da lista \"frutas\"",
+    "guarda 42 em \"brilho\"",
+    "aumenta o brilho em 1",
+    "diminui o brilho em 1",
+    "apaga a caixinha \"brilho\"",
+    "o brilho eh 42",
+    "por favor, mostra o brilho",
+    "obrigado",
+    "tchau"
+  ],
+  "atualizado_em": "2026-12-20",
+  "apk": {
+    "nome": "Univerdroid.apk",
+    "versao": "1.0.0",
+    "pacote": "com.chaeeeeeeerim.univerdroid",
+    "url": "https://github.com/chaeeeeeeerim/UM/releases/download/v0.5.0/Univerdroid.apk",
+    "sha256": "56b650ed6f40d995babdd8ea59aa04c2e9e1f5c98ce0220433e607884fa2e197",
+    "tamanho_bytes": 173691,
+    "descricao": "Aplicativo Android oficial da University M+ (UM): editor, terminal, arquivos .um, bibliotecas, conversor Python, manual e atualizações pelo manifesto."
+  }
+}

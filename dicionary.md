@@ -4,7 +4,10 @@ Este documento descreve **todas** as palavras da linguagem,
 uma a uma, da forma mais acessível possível, com um exemplo para cada
 elemento. Foi redigido para pessoas sem experiência prévia em programação — o conhecimento de português é suficiente para iniciar o uso da UM. A linguagem também reconhece **inglês e
 espanhol** (seção 15) — o português é o idioma principal e os demais são
-formas alternativas das mesmas palavras.
+formas alternativas das mesmas palavras. A partir da versão 0.5.0, a UM
+também entende **frases de conversa natural** (seção 17) e, com a
+extensão UniSpeakEngine, **francês, alemão, italiano e holandês**
+(seção 18).
 
 A proposta da UM é oferecer **uma conversa com o programa**: escrevem-se
 frases simples, executadas linha por linha, de cima para baixo.
@@ -522,7 +525,8 @@ A UM importa em duas categorias:
 - **Extensão** importa com o sinal de mais: `importar + "estilo"`. As
   extensões oficiais são nativas do núcleo e suas magias só ficam
   disponíveis depois desse import; chamar uma magia de extensão sem
-  importar produz erro com a orientação exata de importação.
+  importar produz erro com a orientação exata de importação. As
+  extensões oficiais são `estilo`, `servidor` e `unispeak` (seção 18).
 
 Importar a mesma biblioteca ou extensão duas vezes não a recarrega. O
 comando `um bibliotecas` lista as bibliotecas e extensões disponíveis, e
@@ -739,7 +743,9 @@ importar + "minha-extensao"
 
 O instalador cria a pasta de extensões da instalação e copia
 `extensoes/*.um` quando existirem no repositório; as extensões oficiais
-`estilo` e `servidor` são nativas do executável e não requerem arquivo.
+`estilo`, `servidor` e `unispeak` são nativas do executável e não
+requerem arquivo. A terceira extensão oficial, a UniSpeakEngine
+(`importar + "unispeak"`), está descrita na seção 18.
 
 ---
 
@@ -754,6 +760,8 @@ O instalador cria a pasta de extensões da instalação e copia
 | `um novo nome` | cria um programa inicial denominado `nome.um` |
 | `um importar "discord"` | instala e reconhece uma biblioteca oficial em `~/.um/bibliotecas` |
 | `um importar + "estilo"` | confirma que a extensão oficial está disponível |
+| `um importar + "unispeak"` | confirma que a UniSpeakEngine está disponível |
+| `um unispeak programa.um` | imprime o programa traduzido para o português canônico, sem executar |
 | `um bibliotecas` | lista bibliotecas oficiais e instaladas e extensões oficiais |
 | `um --ajuda` | apresenta a ajuda |
 | `um --versao` | apresenta a versão |
@@ -842,6 +850,21 @@ Um exemplo executável está disponível: `um rodar exemplos/multilingue.um`.
 | `diferente de` | `different from` | `diferente de` |
 | `parar` / `continuar` | `stop` / `break`, `continue` | `parar` / `continuar` |
 | `dar erro (...)` | `throw (...)` | `dar error (...)` |
+| `oi, cria uma caixinha chamada "x" com o valor 7` | `hello, create a box called "x" with value 7` | `hola, crea una cajita llamada "x" con el valor 7` |
+| `cria uma fichinha chamada "x"` | `create a card called "x"` | `crea una ficha llamada "x"` |
+| `cria uma lista chamada "x" com "a", "b"` | `create a list called "x" with "a", "b"` | `crea una lista llamada "x" con "a", "b"` |
+| `mostra o brilho` | `show the shine` | `muestra el brillo` |
+| `muda o brilho para 42` | `change the shine to 42` | `cambia el brillo a 42` |
+| `se o brilho for maior que 10, mostra "brilhou"` | `if the shine is greater than 10, show "shone"` | `si el brillo es mayor que 10, muestra "brillo mucho"` |
+| `repete 3 vezes: mostra "oi"` | `repeat 3 times: show "hi"` | `repite 3 veces: muestra "hola"` |
+| `pergunta "..." e guarda em "nome"` | `ask "..." and save in "name"` | `pregunta "..." y guarda en "nombre"` |
+| `guarda 42 em "brilho"` | `save 42 in "shine"` | `guarda 42 en "brillo"` |
+| `para cada item da lista frutas: mostra o item` | `for each item in the list fruits: show the item` | `para cada item de la lista frutas: muestra el item` |
+| `adiciona "uva" na lista "frutas"` | `add "grape" to the list "fruits"` | `agrega "uva" a la lista "frutas"` |
+| `tira "uva" da lista "frutas"` | `remove "grape" from the list "fruits"` | `quita "uva" de la lista "frutas"` |
+| `aumenta o brilho em 1` / `diminui o brilho em 1` | `increase the shine by 1` / `decrease the shine by 1` | `aumenta el brillo en 1` / `disminuye el brillo en 1` |
+| `apaga a caixinha "brilho"` | `delete the box "shine"` | `borra la cajita "brillo"` |
+| `obrigado` / `tchau` | `thanks` / `bye` | `gracias` / `adios` |
 
 As utilidades incorporadas também possuem formas alternativas: `tamanho` = `size` = `tamaño`,
 `maiusculo` = `uppercase`, `trocar` = `replace` = `reemplazar`,
@@ -873,9 +896,13 @@ Na interface de linha de comando: `um run`, `um check`, `um new`, `um import` e
 5. Acentos continuam opcionais nas três línguas: `añadir` ou `anadir`,
  `sí` ou `si`, `tamaño` ou `tamano`.
 
-O francês ainda não foi incorporado, pois termos como `si`, `fin`, `non`
-e `a` gerariam ambiguidade com o português e o espanhol. Sua eventual
-incorporação deverá preservar a compatibilidade existente.
+O francês, o alemão, o italiano e o holandês foram incorporados na
+versão 0.5.0 pela extensão UniSpeakEngine (`importar + "unispeak"`),
+descrita na seção 18. Como termos como `si`, `fin`, `non` e `a`
+gerariam ambiguidade com o português e o espanhol, essas línguas só
+são reconhecidas depois do import da extensão, com tradução por
+contexto e detecção da língua predominante; sem importar, o
+comportamento é exatamente o anterior.
 
 ---
 
@@ -893,11 +920,371 @@ incorporação deverá preservar a compatibilidade existente.
 6. `adicionar a "x" a "ficha"` **liga**, não copia.
 7. Tokens e senhas **nunca** devem ser escritos no programa; utilize `ambiente("...")`.
 8. Biblioteca importa normal (`importar "discord"`); extensão importa com
-   mais (`importar + "estilo"`, `importar + "servidor"`) e suas magias só
-   existem depois do import. O servidor escuta somente no localhost por
-   padrão.
-9. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
+   mais (`importar + "estilo"`, `importar + "servidor"`,
+   `importar + "unispeak"`) e suas magias só existem depois do import.
+   O servidor escuta somente no localhost por padrão.
+9. Frases de conversa (`cria uma caixinha chamada "brilho" com o valor
+   7`, `mostra o brilho`, `se o brilho for maior que 10, mostra
+   "brilhou"`) são formas equivalentes das formas clássicas, nos três
+   idiomas principais (seção 17).
+10. Outras línguas (francês, alemão, italiano e holandês) só são
+    reconhecidas depois de `importar + "unispeak"`, com tradução por
+    contexto a partir do mapa `unispeak.json`; nomes e textos entre
+    aspas nunca são traduzidos (seção 18).
+11. Deu erro? Lê a mensagem: ela diz a **linha** e dá uma **dica**. Erro
  não é vergonha, é o programa conversando com você.
+
+---
+
+## 17. Conversa natural: frases como a pessoa falaria
+
+A partir da versão 0.5.0, além das formas clássicas das seções
+anteriores, a UM entende frases de conversa, escritas como a pessoa
+falaria com o programa. As formas clássicas continuam funcionando
+exatamente como antes; as frases abaixo são formas equivalentes,
+aceitas nos três idiomas principais (português, inglês e espanhol).
+
+O programa completo de exemplo está em `exemplos/conversa-natural.um`:
+
+```um
+oi, cria uma caixinha chamada "brilho" com o valor 7
+mostra o brilho
+muda o brilho para 42
+se o brilho for maior que 10, mostra "brilhou"
+repete 3 vezes: mostra "oi"
+pergunta "Qual é o seu nome?" e guarda em "nome"
+mostra "Oi, " + nome
+```
+
+Executando e respondendo `Andrew`, as respostas são `7`, `brilhou`,
+`oi`, `oi`, `oi` e `Oi, Andrew`.
+
+### oi, por favor, obrigado, tchau
+
+Saudação e gentileza no início da frase são aceitas: `oi,`, `olá,`,
+`por favor,` e `me` antes de um comando (`me mostra o brilho`) não
+alteram o comando. Sozinhas, respondem de forma acolhedora:
+
+```um
+oi
+obrigado
+tchau
+```
+
+Respostas: `Oi! Que bom te ver.`, `De nada!` e `Tchau! Ate logo.`.
+Em inglês: `hello,`, `please,`, `thanks`, `bye`. Em espanhol:
+`hola,`, `por favor,`, `gracias`, `adios`.
+
+### cria uma caixinha chamada "nome" com o valor ...
+
+Cria uma caixinha, uma fichinha ou uma lista, com o nome entre aspas
+(o nome também pode ser escrito sem aspas):
+
+```um
+cria uma caixinha chamada "brilho" com o valor 7
+cria uma fichinha chamada "chaerin"
+cria uma lista chamada "frutas" com "maçã", "banana"
+cria uma caixinha chamada "nome" com o valor "Andrew"
+```
+
+Sem a parte do valor, a caixinha começa com `nada` e a lista começa
+vazia. A fichinha nasce vazia; as caixinhas entram depois com
+`adicionar a "caixinha" a "fichinha"`, que continua vinculando, sem
+copiar. Em inglês: `create a box called "shine" with value 7`,
+`create a card called "chaerin"`, `create a list called "fruits"
+with "apple", "banana"`. Em espanhol: `crea una cajita llamada
+"brillo" con el valor 7`, `crea una ficha llamada "chaerin"`,
+`crea una lista llamada "frutas" con "manzana", "banana"`.
+
+Também é possível escrever diretamente:
+
+```um
+o brilho eh 42
+mostra o brilho
+```
+
+Resposta: `42`. Em inglês: `the shine is 42`. Em espanhol:
+`el brillo es 42`.
+
+### mostra o brilho
+
+`mostra` é a forma de conversa de `mostrar`, e o artigo (`o`, `a`,
+`os`, `as`) antes do nome é opcional:
+
+```um
+cria uma caixinha chamada "brilho" com o valor 7
+mostra o brilho
+mostra "brilho vale " + texto(brilho)
+diz o brilho
+```
+
+Respostas: `7`, `brilho vale 7` e `7`. Atenção: `mostra "brilho"`
+apresenta o texto `brilho`; para apresentar o valor da caixinha, o
+nome é escrito sem aspas, como nas formas clássicas. Em inglês:
+`show the shine`. Em espanhol: `muestra el brillo`.
+
+### muda o brilho para 42
+
+`muda` é a forma de conversa de `mudar`, com artigo opcional:
+
+```um
+cria uma caixinha chamada "brilho" com o valor 7
+muda o brilho para 42
+mostra o brilho
+aumenta o brilho em 1
+diminui o brilho em 3
+mostra o brilho
+```
+
+Respostas: `42` e `40`. `aumenta` soma e `diminui` subtrai o valor
+informado. Em inglês: `change the shine to 42`, `increase the shine
+by 1`, `decrease the shine by 3`. Em espanhol: `cambia el brillo a
+42`, `aumenta el brillo en 1`, `disminuye el brillo en 3`.
+
+### se o brilho for maior que 10, mostra "brilhou"
+
+A decisão pode ser escrita em uma linha só, com vírgula ou
+dois-pontos antes do comando, e a comparação pode usar `for`:
+`for maior que`, `for menor que`, `for igual a`, `for diferente de`.
+O `senão` também cabe na mesma linha:
+
+```um
+cria uma caixinha chamada "brilho" com o valor 42
+se o brilho for maior que 10, mostra "brilhou"
+se o brilho for menor que 10, mostra "pouco" senao mostra "muito"
+```
+
+Respostas: `brilhou` e `muito`. A forma clássica com `então`, bloco
+em várias linhas e `fim` continua valendo, e um `fim` opcional depois
+do corpo de uma linha é aceito. Em inglês: `if the shine is greater
+than 10, show "shone"`. Em espanhol: `si el brillo es mayor que 10,
+muestra "brillo mucho"`.
+
+### repete 3 vezes: mostra "oi"
+
+A repetição também cabe em uma linha, com dois-pontos ou vírgula.
+`para`, sozinho, interrompe a repetição, como `parar`:
+
+```um
+repete 3 vezes: mostra "oi"
+```
+
+Resposta: `oi` três vezes. Em inglês: `repeat 3 times: show "hi"`.
+Em espanhol: `repite 3 veces: muestra "hola"`. O mesmo vale para
+`enquanto` e `para cada` com dois-pontos.
+
+### pergunta "Qual é o seu nome?" e guarda em "nome"
+
+Pergunta à pessoa usuária e guarda a resposta na caixinha indicada.
+Sem a parte do `guarda`, a resposta fica na caixinha `resposta`:
+
+```um
+pergunta "Qual é o seu nome?" e guarda em "nome"
+mostra "Oi, " + nome
+pergunta "Tudo bem?"
+mostra a resposta
+```
+
+Em inglês: `ask "What is your name?" and save in "name"`. Em
+espanhol: `pregunta "¿Cómo te llamas?" y guarda en "nombre"` (os
+sinais `¿` e `¡` são aceitos). A forma clássica
+`a "nome" eh igual a (perguntar("Qual eh o seu nome?"))` continua
+valendo, e `pergunta("...")` também funciona como função.
+
+### guarda, adiciona na lista, tira da lista, apaga
+
+```um
+guarda 42 em "brilho"
+cria uma lista chamada "frutas" com "maçã", "banana"
+adiciona "uva" na lista "frutas"
+para cada item da lista frutas: mostra o item
+tira "uva" da lista "frutas"
+apaga a caixinha "brilho"
+```
+
+Respostas do `para cada`: `maçã`, `banana` e `uva`, uma por linha.
+`guarda` cria a caixinha se ela ainda não existir, ou altera o valor
+se já existir. `tira` remove a primeira ocorrência do valor na lista.
+`apaga` remove a caixinha; apagar uma caixinha inexistente produz
+erro com linha e orientação. Em inglês: `save 42 in "shine"`,
+`add "grape" to the list "fruits"`, `for each item in the list
+fruits: show the item`, `remove "grape" from the list "fruits"`,
+`delete the box "shine"`. Em espanhol: `guarda 42 en "brillo"`,
+`para cada item de la lista frutas: muestra el item`,
+`borra la cajita "brillo"`.
+
+### Erros das formas de conversa
+
+Os erros continuam em português, com o número da linha e orientação
+de correção com um exemplo da frase esperada. Por exemplo,
+`cria uma caixinha chamada` sem o nome informa que faltou o nome e
+apresenta a frase completa como orientação.
+
+---
+
+## 18. UniSpeakEngine: outras línguas com `importar + "unispeak"`
+
+A UniSpeakEngine é a terceira extensão oficial. Com ela importada na
+primeira linha, o programa pode ser escrito em outra língua, e a UM
+traduz as palavras-chave por contexto para o português canônico antes
+de executar. O mapa atual cobre **francês, alemão, italiano e
+holandês**, incluindo as formas de conversa equivalentes. Sem
+importar a extensão, palavra estrangeira continua sendo erro normal;
+a única exceção é a própria linha de importação, reconhecida na
+língua do programa:
+
+```um
+importer + "unispeak"
+importieren + "unispeak"
+importare + "unispeak"
+importeer + "unispeak"
+importar + "unispeak"
+```
+
+### Francês: a fofura traduzida responde 1000
+
+Exemplo executável em `exemplos/unispeak-frances.um`:
+
+```um
+importer + "unispeak"
+bonjour, cree une boite appelee "fofura" avec la valeur 5
+cree une fiche appelee "chaerin"
+ajoute la "fofura" a la "chaerin"
+change la "fofura" pour "1000"
+-- afficher (fofura) - de (chaerin)
+si la fofura est plus grand que 10, montre "ca brille"
+repete 2 fois: montre "salut"
+```
+
+Respostas: `1000`, `ca brille`, `salut` e `salut`. Acentos são
+opcionais também nessas línguas: `crée`, `boîte`, `appelée` e
+`répète` são reconhecidos da mesma forma.
+
+### Alemão: a fofura traduzida responde 1000
+
+Exemplo executável em `exemplos/unispeak-alemao.um`:
+
+```um
+importieren + "unispeak"
+hallo, erstelle ein Kästchen genannt "fofura" mit dem Wert 5
+erstelle eine Karte genannt "chaerin"
+füge die "fofura" zu der "chaerin" hinzu
+ändere die "fofura" zu "1000"
+-- zeigen (fofura) - von (chaerin)
+wenn die fofura größer als 10 ist, zeige "es leuchtet"
+wiederhole 2 mal: zeige "hallo"
+```
+
+Respostas: `1000`, `es leuchtet`, `hallo` e `hallo`. O verbo no fim
+da frase alemã (`größer als 10 ist`) é compreendido. O `ß` é
+reconhecido, e a forma sem trema também: `groesser` ou `grosser`.
+
+### Italiano e holandês
+
+Os mesmos programas também funcionam em italiano e holandês,
+respondendo `1000`:
+
+```um
+importare + "unispeak"
+ciao, crea una scatola chiamata "fofura" con il valore 5
+crea una scheda chiamata "chaerin"
+aggiungi la "fofura" alla "chaerin"
+cambia la "fofura" a "1000"
+-- mostrare (fofura) - di (chaerin)
+```
+
+```um
+importeer + "unispeak"
+hallo, maak een doosje genaamd "fofura" met de waarde 5
+maak een kaart genaamd "chaerin"
+voeg de "fofura" aan de "chaerin" toe
+verander de "fofura" naar "1000"
+-- tonen (fofura) - van (chaerin)
+als de fofura groter dan 10 is, toon "het schijnt"
+herhaal 2 keer: toon "hallo"
+```
+
+### Tabela das palavras principais
+
+| Português (canônico) | Français | Deutsch | Italiano | Nederlands |
+| --- | --- | --- | --- | --- |
+| `importar + "unispeak"` | `importer + "unispeak"` | `importieren + "unispeak"` | `importare + "unispeak"` | `importeer + "unispeak"` |
+| `oi` / `obrigado` / `tchau` | `bonjour` / `merci` / `au revoir` | `hallo` / `danke` / `auf wiedersehen` | `ciao` / `grazie` / `arrivederci` | `hallo` / `bedankt` / `tot ziens` |
+| `cria uma caixinha chamada "x" com o valor 7` | `cree une boite appelee "x" avec la valeur 7` | `erstelle ein Kästchen genannt "x" mit dem Wert 7` | `crea una scatola chiamata "x" con il valore 7` | `maak een doosje genaamd "x" met de waarde 7` |
+| `cria uma fichinha chamada "x"` | `cree une fiche appelee "x"` | `erstelle eine Karte genannt "x"` | `crea una scheda chiamata "x"` | `maak een kaart genaamd "x"` |
+| `cria uma lista chamada "x" com ...` | `cree une liste appelee "x" avec ...` | `erstelle eine Liste genannt "x" mit ...` | `crea una lista chiamata "x" con ...` | `maak een lijst genaamd "x" met ...` |
+| `mostra o brilho` | `montre le brilho` | `zeige die fofura` | `mostra il brilho` | `toon de glans` |
+| `muda o brilho para 42` | `change le brilho pour 42` | `ändere die fofura zu 42` | `cambia il brilho a 42` | `verander de glans naar 42` |
+| `se ... então ... senão ... fim` | `si ... alors ... sinon ... fin` | `wenn ... dann ... sonst ... ende` | `se ... allora ... altrimenti ... fine` | `als ... dan ... anders ... einde` |
+| `maior que` / `menor que` | `plus grand que` / `plus petit que` | `größer als` / `kleiner als` | `maggiore di` / `minore di` | `groter dan` / `kleiner dan` |
+| `eh igual a` | `est egal a` | `ist gleich` | `e uguale a` | `is gelijk aan` |
+| `enquanto` | `tant que` | `während` | `mentre` | `terwijl` |
+| `repete 3 vezes:` | `repete 3 fois:` | `wiederhole 3 mal:` | `ripeti 3 volte:` | `herhaal 3 keer:` |
+| `para cada item da lista frutas:` | `pour chaque fruit dans la liste fruits:` | `für jede frucht in der Liste fruechte:` | `per ogni frutto nella lista frutta:` | `voor elke vrucht in de lijst vruchten:` |
+| `pergunta "..." e guarda em "nome"` | `demande "..." et garde dans "nom"` | `frage "..." und speichere in "name"` | `chiedi "..." e salva in "nome"` | `vraag "..." en bewaar in "naam"` |
+| `magia` / `devolver` | `magie` / `retourner` | `magie` / `zurückgeben` | `magia` / `restituisci` | `magie` / `geef terug` |
+| `tentar` / `pegar` | `essayer` / `attraper` | `versuchen` / `fangen` | `prova` / `cattura` | `probeer` / `vang` |
+| `parar` / `continuar` | `arreter` / `continuer` | `stoppen` / `weiter` | `ferma` / `continua` | `stop` / `ga door` |
+| `adiciona` / `apaga` | `ajoute` / `supprime` | `füge ... hinzu` / `lösche` | `aggiungi` / `cancella` | `voeg ... toe` / `verwijder` |
+| `sim` / `nao` / `nada` | `oui` / `non` / `rien` | `ja` / `nicht` / `nichts` | `si` / `non` / `niente` | `ja` / `niet` / `niets` |
+| `e` / `ou` | `et` / `ou` | `und` / `oder` | `e` / `o` | `en` / `of` |
+
+A relação completa e atualizada das palavras e frases de cada língua
+está no arquivo `unispeak.json`, na raiz do repositório, que é o mapa
+utilizado pelo executável.
+
+### Regras da tradução por contexto
+
+1. **Nomes e textos entre aspas nunca são traduzidos**, nem
+   comentários. Uma caixinha chamada `"montre"` mantém esse nome, e
+   `montre le montre` apresenta o valor dela.
+2. **A língua predominante é detectada** pela contagem de
+   palavras-chave do programa. É isso que resolve ambiguidades entre
+   línguas: `si` no início do comando é o `se` francês; em italiano,
+   `si` fora do início do comando é `sim`.
+3. **Palavra depois de ponto** (campo de fichinha), **antes de `=`**
+   (nome de caixinha) ou **depois de chamada** (`appelee`,
+   `genannt`, `chiamata`, `genaamd`) é nome, e não palavra-chave.
+4. **Artigos** (`le`, `die`, `il`, `de` e os demais) só são
+   traduzidos quando acompanham um nome ou texto.
+5. **Frases são reconhecidas antes das palavras isoladas**:
+   `plus grand que`, `größer als`, `pour chaque`, `für jede` e as
+   demais constam na parte de frases do mapa.
+6. **Um programa, uma língua predominante.** Misturar duas línguas do
+   mapa no mesmo programa não é garantido; português, inglês e
+   espanhol continuam podendo ser combinados como antes, e as
+   respostas e os erros permanecem em português.
+7. Sem importar a extensão, o erro é o normal, com uma orientação
+   adicional indicando como importar a UniSpeakEngine quando o
+   programa parece estar em outra língua.
+
+### O mapa `unispeak.json` e línguas novas
+
+O mapa vive em `unispeak.json`, na raiz do repositório, versionado, e
+o executável o embute na compilação. O formato está documentado no
+próprio arquivo: cada língua tem `codigo`, `nome`, `palavras`
+(palavra estrangeira, sem acentos e em minúsculas, para a palavra
+canônica em português) e `frases` (sequência de palavras estrangeiras
+para a sequência canônica). Valor vazio significa partícula sem
+correspondente, removida na tradução, como o `hinzu` alemão e o `toe`
+holandês. **Língua nova significa acrescentar uma entrada nesse
+arquivo** e publicar; o aplicativo Univerdroid baixa a versão
+publicada pelo manifesto `univerdroid.json`.
+
+### Magias da extensão e tradução sem executar
+
+Depois do import, três magias ficam disponíveis:
+
+| Magia | Descrição |
+| --- | --- |
+| `unispeak_linguas()` | lista das línguas do mapa, como `fr - Francês (frances)` |
+| `unispeak_versao()` | versão do mapa `unispeak.json` embutido |
+| `unispeak_traduzir(texto)` | traduz um texto de programa para o português canônico, sem executar |
+
+No terminal, `um unispeak programa.um` imprime o programa traduzido
+para o português canônico, sem executar nada, preservando linhas,
+textos, nomes entre aspas e comentários. É a forma de conferir a
+tradução e de converter um programa de outra língua para português.
 
 ---
 

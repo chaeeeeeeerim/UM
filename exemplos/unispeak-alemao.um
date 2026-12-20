@@ -1,0 +1,13 @@
+# UniSpeakEngine: com a extensão importada, o programa pode ser escrito
+# em alemão. A UM traduz por contexto para o português canônico.
+# Execução: um rodar exemplos/unispeak-alemao.um
+# Tradução: um unispeak exemplos/unispeak-alemao.um
+
+importieren + "unispeak"
+hallo, erstelle ein Kästchen genannt "fofura" mit dem Wert 5
+erstelle eine Karte genannt "chaerin"
+füge die "fofura" zu der "chaerin" hinzu
+ändere die "fofura" zu "1000"
+-- zeigen (fofura) - von (chaerin)
+wenn die fofura größer als 10 ist, zeige "es leuchtet"
+wiederhole 2 mal: zeige "hallo"
